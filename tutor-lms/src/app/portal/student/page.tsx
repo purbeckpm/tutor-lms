@@ -26,6 +26,22 @@ export default async function StudentPage() {
         orderBy: { startsAt: "desc" },
         take: 8,
       },
+      sessionRequests: {
+        include: {
+          assignedTutor: {
+            include: {
+              user: { select: { firstName: true, lastName: true } },
+            },
+          },
+          sessions: {
+            select: { startsAt: true, status: true },
+            take: 1,
+            orderBy: { startsAt: "desc" },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+      },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -72,6 +88,27 @@ export default async function StudentPage() {
             {student.preferredTutors.map((pref) => (
               <li key={pref.id}>
                 Rank {pref.rank}: {pref.tutor.user.firstName} {pref.tutor.user.lastName} ({pref.subject})
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Scheduling requests</div>
+        {student.sessionRequests.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No requests yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {student.sessionRequests.map((request) => (
+              <li key={request.id}>
+                {request.subject} · {request.modality} · {request.status}
+                {request.sessions[0]
+                  ? ` · booked ${new Date(request.sessions[0].startsAt).toLocaleString()}`
+                  : ""}
+                {request.assignedTutor
+                  ? ` · ${request.assignedTutor.user.firstName} ${request.assignedTutor.user.lastName}`
+                  : ""}
               </li>
             ))}
           </ul>

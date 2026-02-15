@@ -97,3 +97,5 @@ All instructional work is sold, taught, and billed in **whole-hour increments**.
 - Tax modeling is required (California-oriented defaults in MVP).
 - MVP-first build strategy; full business depth iterates over time.
 - Student experience is read-only in MVP.
+- Scheduling workflow is request-first (parent submits; tutor/admin/owner confirms).
+- Tutor scheduling supply model is weekly fixed availability with date-based exceptions.

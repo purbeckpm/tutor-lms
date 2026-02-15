@@ -1,4 +1,4 @@
-import { SessionModality } from "@prisma/client";
+import { SessionModality, SessionRequestStatus } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 
@@ -24,6 +24,8 @@ export default async function AdminPage() {
           tutors: true,
           invoices: true,
           sessions: true,
+          sessionRequests: true,
+          weeklyAvailabilities: true,
         },
       },
     },
@@ -39,26 +41,46 @@ export default async function AdminPage() {
     );
   }
 
-  const [sampleStudent, recentPayments, invoiceAgg] = await Promise.all([
-    prisma.student.findFirst({
-      where: { tenantId: tenant.id },
-      include: {
-        subjects: true,
-        preferredTutors: { orderBy: { rank: "asc" } },
-      },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.payment.findMany({
-      where: { tenantId: tenant.id },
-      include: { account: { select: { name: true } } },
-      orderBy: { receivedAt: "desc" },
-      take: 5,
-    }),
-    prisma.invoice.aggregate({
-      where: { tenantId: tenant.id },
-      _sum: { totalCents: true, balanceCents: true, taxCents: true },
-    }),
-  ]);
+  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount] =
+    await Promise.all([
+      prisma.student.findFirst({
+        where: { tenantId: tenant.id },
+        include: {
+          subjects: true,
+          preferredTutors: { orderBy: { rank: "asc" } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.payment.findMany({
+        where: { tenantId: tenant.id },
+        include: { account: { select: { name: true } } },
+        orderBy: { receivedAt: "desc" },
+        take: 5,
+      }),
+      prisma.invoice.aggregate({
+        where: { tenantId: tenant.id },
+        _sum: { totalCents: true, balanceCents: true, taxCents: true },
+      }),
+      prisma.sessionRequest.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          student: { select: { fullName: true } },
+          assignedTutor: {
+            include: {
+              user: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+      }),
+      prisma.sessionRequest.count({
+        where: {
+          tenantId: tenant.id,
+          status: SessionRequestStatus.PENDING_REVIEW,
+        },
+      }),
+    ]);
 
   let matchingPreview: Array<{
     tutorName: string;
@@ -101,17 +123,18 @@ export default async function AdminPage() {
       <div>
         <h1 className="text-2xl font-semibold">Admin Workspace</h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Tenant operations, matching, billing, and cashflow controls.
+          Tenant operations, scheduling approvals, matching, and billing controls.
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         {[
           ["Accounts", tenant._count.accounts],
           ["Students", tenant._count.students],
           ["Tutors", tenant._count.tutors],
           ["Sessions", tenant._count.sessions],
-          ["Invoices", tenant._count.invoices],
+          ["Requests", tenant._count.sessionRequests],
+          ["Pending", pendingRequestCount],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-lg border p-4">
             <div className="text-xs uppercase tracking-wide text-zinc-500">{label}</div>
@@ -122,11 +145,10 @@ export default async function AdminPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border p-4 text-sm">
-          <div className="font-medium">Billing snapshot</div>
+          <div className="font-medium">Scheduling posture</div>
           <ul className="mt-2 space-y-1 text-zinc-700">
-            <li>Total invoiced: {formatCents(invoiceAgg._sum.totalCents ?? 0)}</li>
-            <li>Open balance: {formatCents(invoiceAgg._sum.balanceCents ?? 0)}</li>
-            <li>Tax invoiced: {formatCents(invoiceAgg._sum.taxCents ?? 0)}</li>
+            <li>Weekly availability windows: {tenant._count.weeklyAvailabilities}</li>
+            <li>Pending approvals: {pendingRequestCount}</li>
           </ul>
         </div>
 
@@ -150,6 +172,25 @@ export default async function AdminPage() {
       </div>
 
       <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Scheduling requests queue</div>
+        {recentRequests.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No scheduling requests yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {recentRequests.map((request) => (
+              <li key={request.id}>
+                {request.student.fullName} · {request.subject} · {modalityLabel(request.modality)} ·
+                {` ${request.status}`}
+                {request.assignedTutor
+                  ? ` · ${request.assignedTutor.user.firstName} ${request.assignedTutor.user.lastName}`
+                  : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Matching preview</div>
         {matchingPreview.length === 0 ? (
           <div className="mt-2 text-zinc-500">No matching candidates yet.</div>
@@ -165,19 +206,30 @@ export default async function AdminPage() {
         )}
       </div>
 
-      <div className="rounded-lg border p-4 text-sm">
-        <div className="font-medium">Recent payments</div>
-        {recentPayments.length === 0 ? (
-          <div className="mt-2 text-zinc-500">No payments posted yet.</div>
-        ) : (
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="font-medium">Billing snapshot</div>
           <ul className="mt-2 space-y-1 text-zinc-700">
-            {recentPayments.map((payment) => (
-              <li key={payment.id}>
-                {payment.account.name} · {formatCents(payment.amountCents)} · {payment.method}
-              </li>
-            ))}
+            <li>Total invoiced: {formatCents(invoiceAgg._sum.totalCents ?? 0)}</li>
+            <li>Open balance: {formatCents(invoiceAgg._sum.balanceCents ?? 0)}</li>
+            <li>Tax invoiced: {formatCents(invoiceAgg._sum.taxCents ?? 0)}</li>
           </ul>
-        )}
+        </div>
+
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="font-medium">Recent payments</div>
+          {recentPayments.length === 0 ? (
+            <div className="mt-2 text-zinc-500">No payments posted yet.</div>
+          ) : (
+            <ul className="mt-2 space-y-1 text-zinc-700">
+              {recentPayments.map((payment) => (
+                <li key={payment.id}>
+                  {payment.account.name} · {formatCents(payment.amountCents)} · {payment.method}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </section>
   );

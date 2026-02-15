@@ -1,3 +1,5 @@
+import { SessionRequestStatus } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 export default async function TutorPage() {
@@ -9,6 +11,15 @@ export default async function TutorPage() {
         where: { isActive: true },
         orderBy: [{ subject: "asc" }, { modality: "asc" }],
       },
+      weeklyAvailabilities: {
+        where: { isActive: true },
+        orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+      },
+      availabilityExceptions: {
+        where: { isActive: true },
+        orderBy: { exceptionDate: "asc" },
+        take: 8,
+      },
       preferredByStudents: {
         include: {
           student: { select: { fullName: true } },
@@ -19,6 +30,12 @@ export default async function TutorPage() {
       sessions: {
         include: { student: { select: { fullName: true } } },
         orderBy: { startsAt: "desc" },
+        take: 8,
+      },
+      assignedSessionRequests: {
+        where: { status: SessionRequestStatus.PENDING_REVIEW },
+        include: { student: { select: { fullName: true } } },
+        orderBy: { createdAt: "desc" },
         take: 8,
       },
     },
@@ -40,6 +57,53 @@ export default async function TutorPage() {
         <p className="mt-2 text-sm text-zinc-600">
           Logged in as {tutor.user.firstName} {tutor.user.lastName}
         </p>
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Pending scheduling requests</div>
+        {tutor.assignedSessionRequests.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No pending requests assigned.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {tutor.assignedSessionRequests.map((request) => (
+              <li key={request.id}>
+                {request.student.fullName} · {request.subject} · {request.modality}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Weekly availability</div>
+        {tutor.weeklyAvailabilities.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No weekly availability set yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {tutor.weeklyAvailabilities.map((availability) => (
+              <li key={availability.id}>
+                Day {availability.weekday} · {availability.startMinute}-{availability.endMinute} ·
+                {` ${availability.modality} · ${availability.subject}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Availability exceptions</div>
+        {tutor.availabilityExceptions.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No availability exceptions set.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {tutor.availabilityExceptions.map((exception) => (
+              <li key={exception.id}>
+                {new Date(exception.exceptionDate).toLocaleDateString()} · {exception.kind} ·
+                {` ${exception.startMinute ?? 0}-${exception.endMinute ?? 1440}`}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="rounded-lg border p-4 text-sm">

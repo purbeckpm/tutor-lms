@@ -1,9 +1,11 @@
 import bcrypt from "bcryptjs";
 import {
   AgreementStatus,
+  AvailabilityExceptionKind,
   PrismaClient,
   RoleType,
   SessionModality,
+  SessionRequestSource,
   SessionStatus,
 } from "@prisma/client";
 
@@ -148,6 +150,30 @@ async function main() {
       ],
     });
 
+    await tx.tutorWeeklyAvailability.createMany({
+      data: [
+        { tenantId: tenant.id, tutorId: tutor.id, weekday: 1, startMinute: 540, endMinute: 1020, modality: SessionModality.ONLINE, subject: "ANY" },
+        { tenantId: tenant.id, tutorId: tutor.id, weekday: 2, startMinute: 540, endMinute: 1020, modality: SessionModality.ONLINE, subject: "ANY" },
+        { tenantId: tenant.id, tutorId: tutor.id, weekday: 3, startMinute: 540, endMinute: 1020, modality: SessionModality.ONLINE, subject: "ANY" },
+        { tenantId: tenant.id, tutorId: tutor.id, weekday: 4, startMinute: 540, endMinute: 1020, modality: SessionModality.ONLINE, subject: "ANY" },
+        { tenantId: tenant.id, tutorId: tutor.id, weekday: 5, startMinute: 540, endMinute: 1020, modality: SessionModality.ONLINE, subject: "ANY" },
+        { tenantId: tenant.id, tutorId: tutor2.id, weekday: 1, startMinute: 600, endMinute: 1080, modality: SessionModality.IN_PERSON, subject: "Math" },
+        { tenantId: tenant.id, tutorId: tutor2.id, weekday: 3, startMinute: 600, endMinute: 1080, modality: SessionModality.IN_PERSON, subject: "Math" },
+      ],
+    });
+
+    await tx.tutorAvailabilityException.create({
+      data: {
+        tenantId: tenant.id,
+        tutorId: tutor.id,
+        exceptionDate: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2),
+        kind: AvailabilityExceptionKind.BLOCK,
+        startMinute: 780,
+        endMinute: 900,
+        notes: "Doctor appointment",
+      },
+    });
+
     const account = await tx.account.create({
       data: {
         tenantId: tenant.id,
@@ -270,6 +296,24 @@ async function main() {
       },
     });
 
+    const pendingRequest = await tx.sessionRequest.create({
+      data: {
+        tenantId: tenant.id,
+        accountId: account.id,
+        studentId: student.id,
+        requestedByUserId: parent.id,
+        requestedForTutorId: tutor.id,
+        subject: "Math",
+        targetLevel: 8,
+        modality: SessionModality.ONLINE,
+        windowStartAt: new Date(hourAligned.getTime() + 24 * 60 * 60 * 1000),
+        windowEndAt: new Date(hourAligned.getTime() + 4 * 24 * 60 * 60 * 1000),
+        durationHours: 1,
+        source: SessionRequestSource.PARENT,
+        notes: "Prefer after school if possible",
+      },
+    });
+
     return {
       tenantId: tenant.id,
       adminEmail,
@@ -279,6 +323,7 @@ async function main() {
       accountId: account.id,
       studentId: student.id,
       sessionId: session.id,
+      pendingRequestId: pendingRequest.id,
     };
   });
 

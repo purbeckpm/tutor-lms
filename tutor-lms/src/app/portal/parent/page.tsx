@@ -1,3 +1,5 @@
+import { SessionRequestStatus } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 function formatCents(cents: number) {
@@ -34,6 +36,23 @@ export default async function ParentPage() {
         orderBy: { receivedAt: "desc" },
         take: 8,
       },
+      sessionRequests: {
+        include: {
+          student: { select: { fullName: true } },
+          assignedTutor: {
+            include: {
+              user: { select: { firstName: true, lastName: true } },
+            },
+          },
+          sessions: {
+            select: { startsAt: true, status: true },
+            take: 1,
+            orderBy: { startsAt: "desc" },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -48,6 +67,9 @@ export default async function ParentPage() {
   }
 
   const totalBalance = account.invoices.reduce((sum, invoice) => sum + invoice.balanceCents, 0);
+  const pendingRequests = account.sessionRequests.filter(
+    (request) => request.status === SessionRequestStatus.PENDING_REVIEW,
+  ).length;
 
   return (
     <section className="space-y-6 rounded-xl border bg-white p-6 shadow-sm">
@@ -56,16 +78,44 @@ export default async function ParentPage() {
         <p className="mt-2 text-sm text-zinc-600">Account: {account.name}</p>
       </div>
 
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="text-xs uppercase tracking-wide text-zinc-500">Open Balance</div>
+          <div className="mt-1 text-2xl font-semibold">{formatCents(totalBalance)}</div>
+        </div>
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="text-xs uppercase tracking-wide text-zinc-500">Requests Pending Review</div>
+          <div className="mt-1 text-2xl font-semibold">{pendingRequests}</div>
+        </div>
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="text-xs uppercase tracking-wide text-zinc-500">Students</div>
+          <div className="mt-1 text-2xl font-semibold">{account.students.length}</div>
+        </div>
+      </div>
+
       <div className="rounded-lg border p-4 text-sm">
-        <div className="font-medium">Billing summary</div>
-        <div className="mt-2 text-zinc-700">Open balance: {formatCents(totalBalance)}</div>
-        <ul className="mt-2 space-y-1 text-zinc-700">
-          {account.invoices.map((invoice) => (
-            <li key={invoice.id}>
-              {invoice.invoiceNumber} · {invoice.status} · {formatCents(invoice.totalCents)}
-            </li>
-          ))}
-        </ul>
+        <div className="font-medium">Scheduling requests</div>
+        <p className="mt-1 text-zinc-500">
+          Parent submits requests; tutor/admin confirms based on availability and matching.
+        </p>
+        {account.sessionRequests.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No scheduling requests yet.</div>
+        ) : (
+          <ul className="mt-3 space-y-1 text-zinc-700">
+            {account.sessionRequests.map((request) => (
+              <li key={request.id}>
+                {request.student.fullName} · {request.subject} · {request.modality} ·
+                {` ${request.status}`}
+                {request.sessions[0]
+                  ? ` · booked ${new Date(request.sessions[0].startsAt).toLocaleString()}`
+                  : ""}
+                {request.assignedTutor
+                  ? ` · ${request.assignedTutor.user.firstName} ${request.assignedTutor.user.lastName}`
+                  : ""}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="rounded-lg border p-4 text-sm">

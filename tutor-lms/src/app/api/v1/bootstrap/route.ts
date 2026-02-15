@@ -1,5 +1,10 @@
 import bcrypt from "bcryptjs";
-import { AgreementStatus, RoleType, SessionModality } from "@prisma/client";
+import {
+  AgreementStatus,
+  AvailabilityExceptionKind,
+  RoleType,
+  SessionModality,
+} from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
@@ -19,6 +24,28 @@ const tutorCapabilitySchema = z.object({
   modality: z.nativeEnum(SessionModality),
   minGradeLevel: z.number().int().min(1).max(13).optional(),
   maxGradeLevel: z.number().int().min(1).max(13).optional(),
+});
+
+const tutorWeeklyAvailabilitySchema = z.object({
+  weekday: z.number().int().min(0).max(6),
+  startMinute: z.number().int().min(0).max(1439),
+  endMinute: z.number().int().min(1).max(1440),
+  modality: z.nativeEnum(SessionModality),
+  subject: z.string().min(1).default("ANY"),
+  minGradeLevel: z.number().int().min(1).max(13).optional(),
+  maxGradeLevel: z.number().int().min(1).max(13).optional(),
+});
+
+const tutorAvailabilityExceptionSchema = z.object({
+  exceptionDate: z.coerce.date(),
+  kind: z.nativeEnum(AvailabilityExceptionKind),
+  startMinute: z.number().int().min(0).max(1439).optional(),
+  endMinute: z.number().int().min(1).max(1440).optional(),
+  modality: z.nativeEnum(SessionModality).optional(),
+  subject: z.string().min(1).optional(),
+  minGradeLevel: z.number().int().min(1).max(13).optional(),
+  maxGradeLevel: z.number().int().min(1).max(13).optional(),
+  notes: z.string().optional(),
 });
 
 const bootstrapSchema = z.object({
@@ -50,6 +77,8 @@ const bootstrapSchema = z.object({
       lastName: z.string().min(1),
       hourlyPayRateCents: z.number().int().nonnegative().optional(),
       capabilities: z.array(tutorCapabilitySchema).optional(),
+      weeklyAvailability: z.array(tutorWeeklyAvailabilitySchema).optional(),
+      availabilityExceptions: z.array(tutorAvailabilityExceptionSchema).optional(),
     })
     .optional(),
   student: z.object({
@@ -254,6 +283,50 @@ export async function POST(req: Request) {
               modality: capability.modality,
               minGradeLevel: capability.minGradeLevel,
               maxGradeLevel: capability.maxGradeLevel,
+            })),
+          });
+        }
+
+        const weeklyAvailability = body.tutor.weeklyAvailability?.length
+          ? body.tutor.weeklyAvailability
+          : [1, 2, 3, 4, 5].map((weekday) => ({
+              weekday,
+              startMinute: 9 * 60,
+              endMinute: 17 * 60,
+              modality: SessionModality.ONLINE,
+              subject: "ANY",
+              minGradeLevel: undefined,
+              maxGradeLevel: undefined,
+            }));
+
+        await tx.tutorWeeklyAvailability.createMany({
+          data: weeklyAvailability.map((window) => ({
+            tenantId: tenant.id,
+            tutorId: tutor.id,
+            weekday: window.weekday,
+            startMinute: window.startMinute,
+            endMinute: window.endMinute,
+            modality: window.modality,
+            subject: window.subject,
+            minGradeLevel: window.minGradeLevel,
+            maxGradeLevel: window.maxGradeLevel,
+          })),
+        });
+
+        if (body.tutor.availabilityExceptions?.length) {
+          await tx.tutorAvailabilityException.createMany({
+            data: body.tutor.availabilityExceptions.map((exception) => ({
+              tenantId: tenant.id,
+              tutorId: tutor.id,
+              exceptionDate: exception.exceptionDate,
+              kind: exception.kind,
+              startMinute: exception.startMinute,
+              endMinute: exception.endMinute,
+              modality: exception.modality,
+              subject: exception.subject,
+              minGradeLevel: exception.minGradeLevel,
+              maxGradeLevel: exception.maxGradeLevel,
+              notes: exception.notes,
             })),
           });
         }

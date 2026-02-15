@@ -97,11 +97,24 @@ Now tax-aware via tenant tax config (CA-ready defaults).
 Supports explicit invoice allocations or automatic oldest-balance allocation.
 Updates invoice balances/statuses in the same transaction.
 
-### Scheduling slot candidates
-- `POST /api/v1/scheduling/slot-candidates`
+### Scheduling availability and requests
+- Weekly availability (tutor):
+  - `GET /api/v1/scheduling/availability/weekly?tenantId=<uuid>&tutorId=<optional>`
+  - `POST /api/v1/scheduling/availability/weekly`
+  - `DELETE /api/v1/scheduling/availability/weekly`
+- Availability exceptions (tutor):
+  - `GET /api/v1/scheduling/availability/exceptions?tenantId=<uuid>&tutorId=<optional>&from=<optional>&to=<optional>`
+  - `POST /api/v1/scheduling/availability/exceptions`
+  - `DELETE /api/v1/scheduling/availability/exceptions`
+- Parent/admin scheduling requests:
+  - `GET /api/v1/scheduling/requests?tenantId=<uuid>&status=<optional>&studentId=<optional>`
+  - `POST /api/v1/scheduling/requests`
+  - `POST /api/v1/scheduling/requests/:id/review` (approve/reject/cancel)
+- Slot search:
+  - `POST /api/v1/scheduling/slot-candidates`
 
-Inputs: tenantId + subject + modality + startsAt (+ optional studentId).
-Returns available tutor candidates (conflict-aware, preference/level weighted).
+Review model is request-first (not instant-book): parent submits request, tutor/admin/owner confirms.
+Matching uses subject + level + modality + preferred tutor weighting with conflict checks.
 
 ### Reporting
 - `GET /api/v1/reports/overview?tenantId=<uuid>`
