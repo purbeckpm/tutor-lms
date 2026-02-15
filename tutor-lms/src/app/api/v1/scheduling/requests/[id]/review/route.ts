@@ -53,8 +53,12 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
 
     if (body.action === "REJECT") {
-      const rejected = await prisma.sessionRequest.update({
-        where: { id: requestRecord.id },
+      const changed = await prisma.sessionRequest.updateMany({
+        where: {
+          id: requestRecord.id,
+          tenantId: body.tenantId,
+          status: SessionRequestStatus.PENDING_REVIEW,
+        },
         data: {
           status: SessionRequestStatus.REJECTED,
           decisionNotes: body.decisionNotes,
@@ -63,12 +67,21 @@ export async function POST(req: Request, { params }: RouteParams) {
         },
       });
 
+      if (changed.count === 0) {
+        return NextResponse.json({ error: "Request was already resolved by another reviewer" }, { status: 409 });
+      }
+
+      const rejected = await prisma.sessionRequest.findUnique({ where: { id: requestRecord.id } });
       return NextResponse.json({ request: rejected });
     }
 
     if (body.action === "CANCEL") {
-      const canceled = await prisma.sessionRequest.update({
-        where: { id: requestRecord.id },
+      const changed = await prisma.sessionRequest.updateMany({
+        where: {
+          id: requestRecord.id,
+          tenantId: body.tenantId,
+          status: SessionRequestStatus.PENDING_REVIEW,
+        },
         data: {
           status: SessionRequestStatus.CANCELED,
           decisionNotes: body.decisionNotes,
@@ -77,6 +90,11 @@ export async function POST(req: Request, { params }: RouteParams) {
         },
       });
 
+      if (changed.count === 0) {
+        return NextResponse.json({ error: "Request was already resolved by another reviewer" }, { status: 409 });
+      }
+
+      const canceled = await prisma.sessionRequest.findUnique({ where: { id: requestRecord.id } });
       return NextResponse.json({ request: canceled });
     }
 
@@ -200,6 +218,37 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      const existingSession = await tx.tutoringSession.findFirst({
+        where: {
+          tenantId: body.tenantId,
+          sessionRequestId: requestRecord.id,
+        },
+      });
+
+      if (existingSession) {
+        const existingRequest = await tx.sessionRequest.findUnique({ where: { id: requestRecord.id } });
+        return { session: existingSession, request: existingRequest, reused: true };
+      }
+
+      const claimed = await tx.sessionRequest.updateMany({
+        where: {
+          id: requestRecord.id,
+          tenantId: body.tenantId,
+          status: SessionRequestStatus.PENDING_REVIEW,
+        },
+        data: {
+          status: SessionRequestStatus.APPROVED,
+          assignedTutorId: approvedTutorId,
+          decisionNotes: body.decisionNotes,
+          resolvedByUserId: body.reviewerUserId,
+          resolvedAt: new Date(),
+        },
+      });
+
+      if (claimed.count === 0) {
+        throw new Error("REQUEST_ALREADY_RESOLVED");
+      }
+
       if (!enrollment.tutorId) {
         await tx.enrollment.update({
           where: { id: enrollment.id },
@@ -223,18 +272,9 @@ export async function POST(req: Request, { params }: RouteParams) {
         },
       });
 
-      const updatedRequest = await tx.sessionRequest.update({
-        where: { id: requestRecord.id },
-        data: {
-          status: SessionRequestStatus.APPROVED,
-          assignedTutorId: approvedTutorId,
-          decisionNotes: body.decisionNotes,
-          resolvedByUserId: body.reviewerUserId,
-          resolvedAt: new Date(),
-        },
-      });
+      const updatedRequest = await tx.sessionRequest.findUnique({ where: { id: requestRecord.id } });
 
-      return { session, request: updatedRequest };
+      return { session, request: updatedRequest, reused: false };
     });
 
     return NextResponse.json(result);
@@ -243,6 +283,13 @@ export async function POST(req: Request, { params }: RouteParams) {
       return NextResponse.json(
         { error: "Invalid payload", issues: error.issues },
         { status: 400 },
+      );
+    }
+
+    if (error instanceof Error && error.message === "REQUEST_ALREADY_RESOLVED") {
+      return NextResponse.json(
+        { error: "Request was already resolved by another reviewer" },
+        { status: 409 },
       );
     }
 
