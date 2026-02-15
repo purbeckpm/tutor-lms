@@ -128,6 +128,8 @@ Matching uses subject + level + modality + preferred tutor weighting with confli
   - `GET /api/v1/weekly-planning/requests?tenantId=<uuid>&accountId=<optional>&status=<optional>`
   - `POST /api/v1/weekly-planning/requests`
   - `POST /api/v1/weekly-planning/requests/:id/materialize` (fan out to scheduling request queue)
+- Parent availability board (visual request helper):
+  - `POST /api/v1/weekly-planning/availability-board`
 
 Policy currently encoded:
 - Excused missed hour (`MISSED_EXCUSED`) does **not** consume prepaid hours.

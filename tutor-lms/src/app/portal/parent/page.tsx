@@ -115,6 +115,7 @@ export default async function ParentPage() {
         students={account.students.map((student) => ({
           id: student.id,
           fullName: student.fullName,
+          subjects: student.subjects.map((subject) => subject.subject),
         }))}
         initialHourBlocks={account.hourBlocks.map((block) => ({
           id: block.id,

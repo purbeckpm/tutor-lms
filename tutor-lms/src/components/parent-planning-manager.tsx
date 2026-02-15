@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type StudentOption = {
   id: string;
   fullName: string;
+  subjects: string[];
 };
 
 type HourBlockItem = {
@@ -14,6 +15,28 @@ type HourBlockItem = {
   consumedHours: number;
   hourlyRateCents: number;
   status: string;
+};
+
+type BoardSlot = {
+  startMinute: number;
+  durationHours: number;
+  status: "OPEN" | "REQUESTED" | "CONFIRMED" | "UNAVAILABLE";
+  availableTutorCount: number;
+  requestedStatus: string | null;
+  confirmedStatus: string | null;
+};
+
+type BoardDay = {
+  weekday: number;
+  date: string;
+  slots: BoardSlot[];
+};
+
+type AvailabilityBoard = {
+  timezone: string;
+  startHour: number;
+  endHour: number;
+  days: BoardDay[];
 };
 
 const MODALITIES = ["ONLINE", "IN_PERSON"] as const;
@@ -40,6 +63,16 @@ function nextMonday() {
   return monday.toISOString().slice(0, 10);
 }
 
+function hourLabel(hour: number) {
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const display = ((hour + 11) % 12) + 1;
+  return `${display}${suffix}`;
+}
+
+function weekdayLabel(weekday: number) {
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday] ?? "?";
+}
+
 export default function ParentPlanningManager({
   tenantId,
   accountId,
@@ -63,16 +96,28 @@ export default function ParentPlanningManager({
     notes: "",
   });
 
+  const firstStudent = students[0];
+  const firstSubject = firstStudent?.subjects[0] ?? "Math";
+
   const [requestForm, setRequestForm] = useState({
-    studentId: students[0]?.id ?? "",
+    studentId: firstStudent?.id ?? "",
     weekStartDate: nextMonday(),
-    weekday: 1,
-    startHour: 16,
     durationHours: 1,
-    subject: "Math",
+    subject: firstSubject,
     modality: "ONLINE",
+    startHour: 14,
+    endHour: 21,
     notes: "",
   });
+
+  const [board, setBoard] = useState<AvailabilityBoard | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [selectedSlots, setSelectedSlots] = useState<Record<string, { weekday: number; startMinute: number }>>({});
+
+  const selectedStudent = useMemo(
+    () => students.find((student) => student.id === requestForm.studentId),
+    [students, requestForm.studentId],
+  );
 
   async function refreshHourBlocks() {
     const res = await fetch(
@@ -117,10 +162,69 @@ export default function ParentPlanningManager({
     }
   }
 
-  async function submitWeeklyRequest() {
+  async function loadAvailabilityBoard() {
     if (!requestForm.studentId) return;
 
     setBusy(true);
+    setBoardError(null);
+
+    try {
+      const res = await fetch("/api/v1/weekly-planning/availability-board", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tenantId,
+          studentId: requestForm.studentId,
+          weekStartDate: `${requestForm.weekStartDate}T00:00:00Z`,
+          subject: requestForm.subject,
+          modality: requestForm.modality,
+          durationHours: requestForm.durationHours,
+          startHour: requestForm.startHour,
+          endHour: requestForm.endHour,
+        }),
+      });
+
+      const data = (await res.json()) as AvailabilityBoard & { error?: string };
+
+      if (!res.ok) {
+        setBoardError(data.error ?? "Failed to load availability board");
+        return;
+      }
+
+      setSelectedSlots({});
+      setBoard(data);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleSlot(day: BoardDay, slot: BoardSlot) {
+    if (slot.status !== "OPEN") return;
+    const key = `${day.date}-${slot.startMinute}`;
+
+    setSelectedSlots((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = { weekday: day.weekday, startMinute: slot.startMinute };
+      }
+      return next;
+    });
+  }
+
+  async function submitWeeklyRequest() {
+    if (!requestForm.studentId) return;
+
+    const slots = Object.values(selectedSlots);
+    if (slots.length === 0) {
+      setBoardError("Select one or more open slots first.");
+      return;
+    }
+
+    setBusy(true);
+    setBoardError(null);
+
     try {
       const res = await fetch("/api/v1/weekly-planning/requests", {
         method: "POST",
@@ -131,24 +235,26 @@ export default function ParentPlanningManager({
           studentId: requestForm.studentId,
           weekStartDate: `${requestForm.weekStartDate}T00:00:00Z`,
           notes: requestForm.notes || undefined,
-          slots: [
-            {
-              weekday: requestForm.weekday,
-              startMinute: requestForm.startHour * 60,
-              durationHours: requestForm.durationHours,
-              subject: requestForm.subject,
-              modality: requestForm.modality,
-              flexibility: "PREFERRED_HOUR",
-            },
-          ],
+          slots: slots.map((slot) => ({
+            weekday: slot.weekday,
+            startMinute: slot.startMinute,
+            durationHours: requestForm.durationHours,
+            subject: requestForm.subject,
+            modality: requestForm.modality,
+            flexibility: "PREFERRED_HOUR",
+          })),
         }),
       });
 
+      const data = (await res.json()) as { error?: string };
+
       if (!res.ok) {
-        const error = (await res.json()) as { error?: string };
-        throw new Error(error.error ?? "Failed to submit weekly request");
+        setBoardError(data.error ?? "Failed to submit weekly request");
+        return;
       }
 
+      setSelectedSlots({});
+      await loadAvailabilityBoard();
       router.refresh();
     } finally {
       setBusy(false);
@@ -158,6 +264,8 @@ export default function ParentPlanningManager({
   const totalRemaining = hourBlocks
     .filter((b) => b.status === "ACTIVE")
     .reduce((sum, block) => sum + Math.max(0, block.purchasedHours - block.consumedHours), 0);
+
+  const selectedCount = Object.keys(selectedSlots).length;
 
   return (
     <section className="space-y-4 rounded-lg border p-4 text-sm">
@@ -231,15 +339,28 @@ export default function ParentPlanningManager({
         )}
       </div>
 
-      <div className="rounded-md border p-3 space-y-2">
-        <div className="font-medium">Submit next-week request</div>
+      <div className="rounded-md border p-3 space-y-3">
+        <div className="font-medium">Visual week-ahead planner</div>
+        <p className="text-zinc-600">
+          Green means likely available. Yellow means already requested (pending/approved but not yet confirmed).
+          Blue means confirmed. Select green cells to request them; admin confirms later.
+        </p>
+
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs">
             Student
             <select
               className="mt-1 w-full rounded border px-2 py-1"
               value={requestForm.studentId}
-              onChange={(e) => setRequestForm((v) => ({ ...v, studentId: e.target.value }))}
+              onChange={(e) => {
+                const studentId = e.target.value;
+                const student = students.find((s) => s.id === studentId);
+                setRequestForm((v) => ({
+                  ...v,
+                  studentId,
+                  subject: student?.subjects[0] ?? v.subject,
+                }));
+              }}
             >
               {students.map((student) => (
                 <option key={student.id} value={student.id}>
@@ -258,52 +379,18 @@ export default function ParentPlanningManager({
             />
           </label>
           <label className="text-xs">
-            Weekday
-            <select
-              className="mt-1 w-full rounded border px-2 py-1"
-              value={requestForm.weekday}
-              onChange={(e) => setRequestForm((v) => ({ ...v, weekday: Number(e.target.value) }))}
-            >
-              <option value={0}>Sun</option>
-              <option value={1}>Mon</option>
-              <option value={2}>Tue</option>
-              <option value={3}>Wed</option>
-              <option value={4}>Thu</option>
-              <option value={5}>Fri</option>
-              <option value={6}>Sat</option>
-            </select>
-          </label>
-          <label className="text-xs">
-            Start hour
-            <input
-              type="number"
-              min={0}
-              max={23}
-              className="mt-1 w-full rounded border px-2 py-1"
-              value={requestForm.startHour}
-              onChange={(e) => setRequestForm((v) => ({ ...v, startHour: Number(e.target.value) }))}
-            />
-          </label>
-          <label className="text-xs">
-            Duration (hours)
-            <input
-              type="number"
-              min={1}
-              max={4}
-              className="mt-1 w-full rounded border px-2 py-1"
-              value={requestForm.durationHours}
-              onChange={(e) =>
-                setRequestForm((v) => ({ ...v, durationHours: Number(e.target.value) }))
-              }
-            />
-          </label>
-          <label className="text-xs">
             Subject
             <input
               className="mt-1 w-full rounded border px-2 py-1"
+              list="student-subjects"
               value={requestForm.subject}
               onChange={(e) => setRequestForm((v) => ({ ...v, subject: e.target.value }))}
             />
+            <datalist id="student-subjects">
+              {(selectedStudent?.subjects ?? []).map((subject) => (
+                <option key={subject} value={subject} />
+              ))}
+            </datalist>
           </label>
           <label className="text-xs">
             Modality
@@ -319,7 +406,42 @@ export default function ParentPlanningManager({
               ))}
             </select>
           </label>
-          <label className="text-xs sm:col-span-2 lg:col-span-4">
+          <label className="text-xs">
+            Duration (hours)
+            <input
+              type="number"
+              min={1}
+              max={4}
+              className="mt-1 w-full rounded border px-2 py-1"
+              value={requestForm.durationHours}
+              onChange={(e) =>
+                setRequestForm((v) => ({ ...v, durationHours: Number(e.target.value) }))
+              }
+            />
+          </label>
+          <label className="text-xs">
+            Day starts at
+            <input
+              type="number"
+              min={0}
+              max={23}
+              className="mt-1 w-full rounded border px-2 py-1"
+              value={requestForm.startHour}
+              onChange={(e) => setRequestForm((v) => ({ ...v, startHour: Number(e.target.value) }))}
+            />
+          </label>
+          <label className="text-xs">
+            Day ends at
+            <input
+              type="number"
+              min={1}
+              max={24}
+              className="mt-1 w-full rounded border px-2 py-1"
+              value={requestForm.endHour}
+              onChange={(e) => setRequestForm((v) => ({ ...v, endHour: Number(e.target.value) }))}
+            />
+          </label>
+          <label className="text-xs sm:col-span-2 lg:col-span-1">
             Notes
             <input
               className="mt-1 w-full rounded border px-2 py-1"
@@ -329,14 +451,110 @@ export default function ParentPlanningManager({
           </label>
         </div>
 
-        <button
-          type="button"
-          className="rounded border px-3 py-1.5"
-          disabled={busy || !requestForm.studentId}
-          onClick={() => void submitWeeklyRequest()}
-        >
-          Submit week-ahead request
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="rounded border px-3 py-1.5"
+            disabled={busy || !requestForm.studentId || !requestForm.subject}
+            onClick={() => void loadAvailabilityBoard()}
+          >
+            Load availability map
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-1.5"
+            disabled={busy || selectedCount === 0}
+            onClick={() => void submitWeeklyRequest()}
+          >
+            Submit selected slots ({selectedCount})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-3 text-xs">
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-200 border" /> open</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-500 border" /> selected</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-amber-200 border" /> requested (not confirmed)</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-sky-200 border" /> confirmed</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-zinc-200 border" /> unavailable</span>
+        </div>
+
+        {boardError ? <div className="text-xs text-red-600">{boardError}</div> : null}
+
+        {board ? (
+          <div className="overflow-x-auto rounded border">
+            <table className="min-w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-zinc-50">
+                  <th className="border px-2 py-1 text-left">Hour</th>
+                  {board.days.map((day) => (
+                    <th key={day.date} className="border px-2 py-1 text-left">
+                      {weekdayLabel(day.weekday)} {day.date.slice(5)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: board.endHour - board.startHour }).map((_, index) => {
+                  const hour = board.startHour + index;
+                  const startMinute = hour * 60;
+
+                  return (
+                    <tr key={hour}>
+                      <td className="border px-2 py-1 font-medium">{hourLabel(hour)}</td>
+                      {board.days.map((day) => {
+                        const slot = day.slots.find((s) => s.startMinute === startMinute);
+                        if (!slot) return <td key={`${day.date}-${hour}`} className="border px-2 py-1" />;
+
+                        const key = `${day.date}-${slot.startMinute}`;
+                        const selected = Boolean(selectedSlots[key]);
+
+                        const className = selected
+                          ? "bg-emerald-500 text-white"
+                          : slot.status === "CONFIRMED"
+                            ? "bg-sky-200"
+                            : slot.status === "REQUESTED"
+                              ? "bg-amber-200"
+                              : slot.status === "OPEN"
+                                ? "bg-emerald-200"
+                                : "bg-zinc-200 text-zinc-600";
+
+                        return (
+                          <td key={key} className="border p-1">
+                            <button
+                              type="button"
+                              disabled={slot.status !== "OPEN" && !selected}
+                              className={`w-full rounded px-1 py-1 text-left ${className}`}
+                              onClick={() => toggleSlot(day, slot)}
+                              title={
+                                slot.status === "OPEN"
+                                  ? `${slot.availableTutorCount} tutor(s) likely available`
+                                  : slot.status === "REQUESTED"
+                                    ? `Already requested: ${slot.requestedStatus ?? "pending"}`
+                                    : slot.status === "CONFIRMED"
+                                      ? `Confirmed: ${slot.confirmedStatus ?? "planned"}`
+                                      : "Unavailable"
+                              }
+                            >
+                              {slot.status === "OPEN"
+                                ? `${slot.availableTutorCount} open`
+                                : slot.status === "REQUESTED"
+                                  ? "requested"
+                                  : slot.status === "CONFIRMED"
+                                    ? "confirmed"
+                                    : "—"}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="text-xs text-zinc-500">Load availability map to start selecting slots.</div>
+        )}
       </div>
     </section>
   );
