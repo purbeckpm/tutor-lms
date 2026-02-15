@@ -92,6 +92,12 @@ export default async function Home() {
         <header className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">Tutor LMS — Admin Preview</h1>
           <p className="text-zinc-600">Core backend and first operational dashboard.</p>
+          <a
+            href="/login"
+            className="inline-block rounded-md border bg-white px-3 py-1.5 text-sm font-medium hover:bg-zinc-100"
+          >
+            Open Demo Login
+          </a>
         </header>
 
         {!s.ok && (
