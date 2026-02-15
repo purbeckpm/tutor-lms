@@ -22,7 +22,8 @@ Implemented and validated:
 - Added executable E2E QA scripts for scheduling correctness:
   - contested pending-slot visibility
   - first-request priority enforcement (`409` guard on newer approval)
-  - timezone boundary alignment for weekly materialization (`preferredStartAt` local weekday/hour integrity).
+  - timezone boundary alignment for weekly materialization (`preferredStartAt` local weekday/hour integrity)
+  - multi-tutor selection availability assertions with ephemeral fixture tutor data.
 
 ## 2) Key Decisions (do not regress)
 
@@ -34,7 +35,8 @@ Implemented and validated:
 
 ## 3) Recent Commits (important)
 
-- (latest) Add timezone materialization E2E QA script and update handoff.
+- (latest) Add multi-tutor selection E2E QA script with temporary fixture data.
+- `6bf7d7c` Add timezone materialization E2E QA script and update handoff.
 - `b3006c5` Add executable queue-priority E2E QA script and handoff runbook entry.
 - `d429bda` Expand audit logging to invoice generation, payments, and tutor assignment.
 - `3912833` Update PRD with implemented scheduling, RBAC, reliability, and audit progress.
@@ -44,14 +46,14 @@ Implemented and validated:
 
 ## 4) Priority Next Tasks
 
-1. Expand audit coverage further:
+1. Improve navigation and usability; focus particularly the Admin workflow.
+2. Expand audit coverage further:
    - invoice/payment edits, reversals, void/refund paths
    - additional enrollment lifecycle transitions beyond tutor assignment
-2. Expand E2E test pack further for:
-   - multi-tutor selection assertions
+3. Expand E2E test pack further for:
    - materialize/approval race edges
    - cross-role auth/RBAC denial-path coverage
-3. Add notification layer:
+4. Add notification layer:
    - parent/tutor/admin state-change alerts.
 
 ## 5) Runbook (local)
@@ -64,6 +66,7 @@ npm run build
 npx prisma migrate deploy
 npm run qa:e2e:queue-priority      # requires app running on BASE_URL (default http://localhost:3000)
 npm run qa:e2e:timezone-materialize
+npm run qa:e2e:multitutor-selection
 ```
 
 If Prisma generate fails on Windows with EPERM (locked `query_engine-windows.dll.node`):
