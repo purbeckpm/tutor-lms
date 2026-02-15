@@ -32,6 +32,10 @@ type BoardSlot = {
   status: "OPEN" | "REQUESTED" | "CONFIRMED" | "UNAVAILABLE";
   availableTutorCount: number;
   availableTutors: BoardTutorStat[];
+  pendingRequestCount: number;
+  ownPendingRequestCount: number;
+  ownQueuePosition: number | null;
+  nextQueuePosition: number;
   requestedStatus: string | null;
   confirmedStatus: string | null;
 };
@@ -219,7 +223,9 @@ export default function ParentPlanningManager({
   }
 
   function toggleSlot(day: BoardDay, slot: BoardSlot) {
-    if (slot.status !== "OPEN") return;
+    if (slot.status === "UNAVAILABLE" || slot.status === "CONFIRMED") return;
+    if (slot.ownPendingRequestCount > 0) return;
+
     const key = `${day.date}-${slot.startMinute}`;
 
     setSelectedSlots((prev) => {
@@ -336,7 +342,8 @@ export default function ParentPlanningManager({
     const next: Record<string, SelectedSlot> = {};
     for (const day of board.days) {
       for (const slot of day.slots) {
-        if (slot.status !== "OPEN") continue;
+        if (slot.status === "UNAVAILABLE" || slot.status === "CONFIRMED") continue;
+        if (slot.ownPendingRequestCount > 0) continue;
         const key = `${day.date}-${slot.startMinute}`;
         next[key] = {
           date: day.date,
@@ -426,9 +433,9 @@ export default function ParentPlanningManager({
       <div className="rounded-md border p-3 space-y-3">
         <div className="font-medium">Visual week-ahead planner</div>
         <p className="text-zinc-600">
-          Start by loading a map, then click green cells to build your weekly request. Only tutors who
-          submitted their week-ahead plan are included. Yellow is already requested, blue is confirmed,
-          and gray is unavailable.
+          Start by loading a map, then click selectable cells to build your request. Only tutors who
+          submitted their week-ahead plan are included. Amber means request(s) are pending admin review
+          (not final). Blue means confirmed/booked (final). First request in queue gets priority.
         </p>
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -619,14 +626,20 @@ export default function ParentPlanningManager({
         ) : null}
 
         <div className="flex flex-wrap gap-3 text-xs">
-          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-200 border" /> open</span>
-          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-500 border" /> selected</span>
-          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-amber-200 border" /> requested (not confirmed)</span>
-          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-sky-200 border" /> confirmed</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-200 border" /> open (no pending request)</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-500 border" /> selected by you</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-amber-200 border" /> pending admin review (still requestable)</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-sky-200 border" /> confirmed/booked (final)</span>
           <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-zinc-200 border" /> unavailable</span>
         </div>
 
         {boardError ? <div className="text-xs text-red-600">{boardError}</div> : null}
+
+        {board ? (
+          <div className="text-xs text-zinc-600">
+            Tutors eligible: {board.eligibleTutorCount} · submitted this week: {board.submittedTutorCount}
+          </div>
+        ) : null}
 
         {board && board.submittedTutorCount === 0 ? (
           <div className="text-xs text-amber-700">
@@ -676,7 +689,12 @@ export default function ParentPlanningManager({
                           <td key={key} className="border p-1">
                             <button
                               type="button"
-                              disabled={slot.status !== "OPEN" && !selected}
+                              disabled={
+                                (!selected &&
+                                  (slot.status === "UNAVAILABLE" ||
+                                    slot.status === "CONFIRMED" ||
+                                    slot.ownPendingRequestCount > 0))
+                              }
                               className={`w-full rounded px-1 py-1 text-left ${className}`}
                               onClick={() => toggleSlot(day, slot)}
                               title={
@@ -686,7 +704,9 @@ export default function ParentPlanningManager({
                                       .map((tutor) => tutor.tutorName)
                                       .join(", ")}`
                                   : slot.status === "REQUESTED"
-                                    ? `Already requested: ${slot.requestedStatus ?? "pending"}`
+                                    ? slot.ownPendingRequestCount > 0
+                                      ? `You already have a pending request at this hour (queue #${slot.ownQueuePosition ?? "?"}).`
+                                      : `${slot.pendingRequestCount} pending request(s). If you request now, your queue position is #${slot.nextQueuePosition}.`
                                     : slot.status === "CONFIRMED"
                                       ? `Confirmed: ${slot.confirmedStatus ?? "planned"}`
                                       : "Unavailable"
@@ -695,7 +715,9 @@ export default function ParentPlanningManager({
                               {slot.status === "OPEN"
                                 ? `${slot.availableTutorCount} open`
                                 : slot.status === "REQUESTED"
-                                  ? "requested"
+                                  ? slot.ownPendingRequestCount > 0
+                                    ? `yours #${slot.ownQueuePosition ?? "?"}`
+                                    : `${slot.pendingRequestCount} pending`
                                   : slot.status === "CONFIRMED"
                                     ? "confirmed"
                                     : "—"}

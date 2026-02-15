@@ -8,7 +8,7 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
-import { localDateKey, localMinuteOfDay } from "@/lib/scheduling";
+import { localDateKey, localMinuteOfDay, localWeekday } from "@/lib/scheduling";
 import { prisma } from "@/lib/prisma";
 
 const schema = z.object({
@@ -49,6 +49,22 @@ function levelMatches(level: number | undefined, min?: number | null, max?: numb
 function subjectMatches(constraint: string | null | undefined, subject: string) {
   if (!constraint || constraint === "ANY") return true;
   return constraint === subject;
+}
+
+function dateKeyForWeekday(weekStartDate: Date, targetWeekday: number, timezone: string) {
+  const startNoon = new Date(
+    Date.UTC(
+      weekStartDate.getUTCFullYear(),
+      weekStartDate.getUTCMonth(),
+      weekStartDate.getUTCDate(),
+      12,
+      0,
+      0,
+    ),
+  );
+  const weekStartWeekday = localWeekday(startNoon, timezone);
+  const offsetDays = (targetWeekday - weekStartWeekday + 7) % 7;
+  return utcDateKey(addDays(startNoon, offsetDays));
 }
 
 type TutorStats = {
@@ -167,7 +183,8 @@ export async function POST(req: Request) {
     const [
       weeklyWindows,
       exceptions,
-      studentSessionRequests,
+      pendingSessionRequests,
+      pendingWeeklySlots,
       studentSessions,
       tutorSessions,
       tutorProfiles,
@@ -218,16 +235,47 @@ export async function POST(req: Request) {
       prisma.sessionRequest.findMany({
         where: {
           tenantId: body.tenantId,
-          studentId: body.studentId,
-          status: { in: [SessionRequestStatus.PENDING_REVIEW, SessionRequestStatus.APPROVED] },
+          status: SessionRequestStatus.PENDING_REVIEW,
           preferredStartAt: {
             gte: addDays(weekStart, -1),
             lte: addDays(weekEndInclusive, 2),
           },
+          modality: body.modality,
+          subject: body.subject,
         },
         select: {
           preferredStartAt: true,
-          status: true,
+          accountId: true,
+          createdAt: true,
+        },
+      }),
+      prisma.weeklyPlanningRequestSlot.findMany({
+        where: {
+          tenantId: body.tenantId,
+          modality: body.modality,
+          subject: body.subject,
+          weeklyPlanningRequest: {
+            weekStartDate: {
+              gte: weekStart,
+              lte: weekEndInclusive,
+            },
+            status: {
+              in: ["SUBMITTED", "IN_REVIEW", "SCHEDULED", "PARTIALLY_SCHEDULED"],
+            },
+          },
+          sessionRequest: null,
+        },
+        select: {
+          weekday: true,
+          startMinute: true,
+          durationHours: true,
+          createdAt: true,
+          weeklyPlanningRequest: {
+            select: {
+              weekStartDate: true,
+              accountId: true,
+            },
+          },
         },
       }),
       prisma.tutoringSession.findMany({
@@ -359,13 +407,42 @@ export async function POST(req: Request) {
 
     const weekDateSet = new Set(weekDates.map((d) => d.dateKey));
 
-    const requestedByKey = new Map<string, SessionRequestStatus>();
-    for (const requestRow of studentSessionRequests) {
+    const pendingRowsByKey = new Map<string, Array<{ accountId: string; createdAt: Date }>>();
+
+    for (const requestRow of pendingSessionRequests) {
       if (!requestRow.preferredStartAt) continue;
       const dateKey = localDateKey(requestRow.preferredStartAt, tenant.timezone);
       if (!weekDateSet.has(dateKey)) continue;
+
       const startMinute = Math.floor(localMinuteOfDay(requestRow.preferredStartAt, tenant.timezone) / 60) * 60;
-      requestedByKey.set(`${dateKey}-${startMinute}`, requestRow.status);
+      const key = `${dateKey}-${startMinute}`;
+      const existing = pendingRowsByKey.get(key) ?? [];
+      existing.push({ accountId: requestRow.accountId, createdAt: requestRow.createdAt });
+      pendingRowsByKey.set(key, existing);
+    }
+
+    for (const slot of pendingWeeklySlots) {
+      if (slot.startMinute === null) continue;
+      const dateKey = dateKeyForWeekday(
+        slot.weeklyPlanningRequest.weekStartDate,
+        slot.weekday,
+        tenant.timezone,
+      );
+      if (!weekDateSet.has(dateKey)) continue;
+
+      const startMinute = Math.floor(slot.startMinute / 60) * 60;
+      const key = `${dateKey}-${startMinute}`;
+      const existing = pendingRowsByKey.get(key) ?? [];
+      existing.push({
+        accountId: slot.weeklyPlanningRequest.accountId,
+        createdAt: slot.createdAt,
+      });
+      pendingRowsByKey.set(key, existing);
+    }
+
+    for (const [key, rows] of pendingRowsByKey.entries()) {
+      rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      pendingRowsByKey.set(key, rows);
     }
 
     const confirmedByKey = new Map<string, SessionStatus>();
@@ -454,11 +531,20 @@ export async function POST(req: Request) {
 
         const key = `${day.dateKey}-${startMinute}`;
         const confirmed = confirmedByKey.get(key);
-        const requested = requestedByKey.get(key);
+        const pendingRows = pendingRowsByKey.get(key) ?? [];
+        const pendingRequestCount = pendingRows.length;
+        const ownPendingRequestCount = pendingRows.filter(
+          (row) => row.accountId === student.accountId,
+        ).length;
+        const ownQueuePositionRaw = pendingRows.findIndex(
+          (row) => row.accountId === student.accountId,
+        );
+        const ownQueuePosition = ownQueuePositionRaw >= 0 ? ownQueuePositionRaw + 1 : null;
+        const nextQueuePosition = ownQueuePosition ?? pendingRequestCount + 1;
 
         const status = confirmed
           ? "CONFIRMED"
-          : requested
+          : pendingRequestCount > 0
             ? "REQUESTED"
             : availableTutors.length > 0
               ? "OPEN"
@@ -470,7 +556,16 @@ export async function POST(req: Request) {
           status,
           availableTutorCount: availableTutors.length,
           availableTutors,
-          requestedStatus: requested ?? null,
+          pendingRequestCount,
+          ownPendingRequestCount,
+          ownQueuePosition,
+          nextQueuePosition,
+          requestedStatus:
+            pendingRequestCount > 0
+              ? ownPendingRequestCount > 0
+                ? "PENDING_YOURS"
+                : "PENDING_OTHERS"
+              : null,
           confirmedStatus: confirmed ?? null,
         };
       });

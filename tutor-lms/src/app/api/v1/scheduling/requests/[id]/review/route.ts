@@ -127,6 +127,32 @@ export async function POST(req: Request, { params }: RouteParams) {
       );
     }
 
+    const olderPendingForSlot = await prisma.sessionRequest.findFirst({
+      where: {
+        tenantId: body.tenantId,
+        status: SessionRequestStatus.PENDING_REVIEW,
+        id: { not: requestRecord.id },
+        subject: requestRecord.subject,
+        modality: requestRecord.modality,
+        preferredStartAt: approvedStartsAt,
+        createdAt: { lt: requestRecord.createdAt },
+        OR: [{ requestedForTutorId: null }, { requestedForTutorId: approvedTutorId }],
+      },
+      select: { id: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+
+    if (olderPendingForSlot) {
+      return NextResponse.json(
+        {
+          error:
+            "An older pending request exists for this hour/tutor. First request gets priority; review that one first.",
+          olderRequestId: olderPendingForSlot.id,
+        },
+        { status: 409 },
+      );
+    }
+
     const availability = await checkTutorAvailability({
       tenantId: body.tenantId,
       tutorId: approvedTutorId,
