@@ -19,9 +19,10 @@ Implemented and validated:
   - invoice generation
   - payment recording/allocation
   - enrollment tutor assignment during approval.
-- Added executable E2E QA script for queue semantics:
+- Added executable E2E QA scripts for scheduling correctness:
   - contested pending-slot visibility
-  - first-request priority enforcement (`409` guard on newer approval).
+  - first-request priority enforcement (`409` guard on newer approval)
+  - timezone boundary alignment for weekly materialization (`preferredStartAt` local weekday/hour integrity).
 
 ## 2) Key Decisions (do not regress)
 
@@ -33,13 +34,13 @@ Implemented and validated:
 
 ## 3) Recent Commits (important)
 
+- (latest) Add timezone materialization E2E QA script and update handoff.
+- `b3006c5` Add executable queue-priority E2E QA script and handoff runbook entry.
+- `d429bda` Expand audit logging to invoice generation, payments, and tutor assignment.
 - `3912833` Update PRD with implemented scheduling, RBAC, reliability, and audit progress.
 - `df9ced2` Add audit events and log scheduling/weekly-planning state transitions.
 - `0101a02` Harden request review against concurrent resolution races.
 - `6abe2b9` Add role-based API guards for scheduling and tutor profile flows.
-- `4302808` Add tutor profile builder and subject-driven parent selection.
-- `0f6d19e` Polish admin pending queue with slot-lane ordering and queue cues.
-- `42cfc75` Support contested pending slots with explicit parent queue states.
 
 ## 4) Priority Next Tasks
 
@@ -47,9 +48,9 @@ Implemented and validated:
    - invoice/payment edits, reversals, void/refund paths
    - additional enrollment lifecycle transitions beyond tutor assignment
 2. Expand E2E test pack further for:
-   - timezone boundary cases
-   - multi-tutor selection
+   - multi-tutor selection assertions
    - materialize/approval race edges
+   - cross-role auth/RBAC denial-path coverage
 3. Add notification layer:
    - parent/tutor/admin state-change alerts.
 
@@ -61,7 +62,8 @@ From `tutor-lms/`:
 npm run lint
 npm run build
 npx prisma migrate deploy
-npm run qa:e2e:queue-priority   # requires app running on BASE_URL (default http://localhost:3000)
+npm run qa:e2e:queue-priority      # requires app running on BASE_URL (default http://localhost:3000)
+npm run qa:e2e:timezone-materialize
 ```
 
 If Prisma generate fails on Windows with EPERM (locked `query_engine-windows.dll.node`):

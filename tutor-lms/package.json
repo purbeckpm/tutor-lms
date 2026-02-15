@@ -12,7 +12,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "node prisma/seed.mjs",
-    "qa:e2e:queue-priority": "node scripts/e2e-queue-priority.mjs"
+    "qa:e2e:queue-priority": "node scripts/e2e-queue-priority.mjs",
+    "qa:e2e:timezone-materialize": "node scripts/e2e-timezone-materialize.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.16.3",
