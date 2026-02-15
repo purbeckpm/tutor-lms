@@ -2,6 +2,7 @@ import { SessionModality } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 const itemSchema = z.object({
@@ -18,6 +19,9 @@ const putSchema = z.object({
 });
 
 export async function PUT(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "TUTOR"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = putSchema.parse(await req.json());
 

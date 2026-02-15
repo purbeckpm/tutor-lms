@@ -7,6 +7,7 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 const slotSchema = z.object({
@@ -43,6 +44,9 @@ function startOfUtcDay(date: Date) {
 }
 
 export async function GET(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "PARENT"]);
+  if (auth.denied) return auth.denied;
+
   const url = new URL(req.url);
   const tenantId = url.searchParams.get("tenantId");
   const accountId = url.searchParams.get("accountId");
@@ -81,8 +85,20 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "PARENT"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = createWeeklyRequestSchema.parse(await req.json());
+
+    if (auth.role === "PARENT" && body.source !== WeeklyPlanningRequestSource.PARENT) {
+      return NextResponse.json({ error: "Parents can only submit parent-sourced requests" }, { status: 403 });
+    }
+
+    if (auth.role === "ADMIN" && body.source === WeeklyPlanningRequestSource.OWNER) {
+      return NextResponse.json({ error: "Admins cannot submit owner-sourced requests" }, { status: 403 });
+    }
+
     const weekStartDate = startOfUtcDay(body.weekStartDate);
 
     const student = await prisma.student.findFirst({

@@ -2,6 +2,7 @@ import { SessionModality, WeeklyPlanningRequestStatus, WeeklyPlanningSlotFlexibi
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 const patchSlotSchema = z.object({
@@ -28,6 +29,9 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN"]);
+  if (auth.denied) return auth.denied;
+
   const url = new URL(req.url);
   const tenantId = url.searchParams.get("tenantId");
 
@@ -58,6 +62,9 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = patchWeeklySchema.parse(await req.json());
     const { id } = await params;

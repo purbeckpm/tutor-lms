@@ -6,6 +6,7 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 const materializeSchema = z.object({
@@ -132,6 +133,9 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = materializeSchema.parse(await req.json());
     const { id } = await params;

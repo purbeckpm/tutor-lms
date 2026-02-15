@@ -2,6 +2,7 @@ import { SessionModality } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 const createSchema = z.object({
@@ -23,6 +24,9 @@ const deleteSchema = z.object({
 });
 
 export async function GET(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "TUTOR"]);
+  if (auth.denied) return auth.denied;
+
   const url = new URL(req.url);
   const tenantId = url.searchParams.get("tenantId");
   const tutorId = url.searchParams.get("tutorId");
@@ -43,6 +47,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "TUTOR"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = createSchema.parse(await req.json());
 
@@ -103,6 +110,9 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "TUTOR"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const body = deleteSchema.parse(await req.json());
 

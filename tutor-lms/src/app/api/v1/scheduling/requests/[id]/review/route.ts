@@ -6,6 +6,7 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { checkTutorAvailability } from "@/lib/scheduling";
 import { prisma } from "@/lib/prisma";
 
@@ -26,6 +27,9 @@ function isTopOfHour(d: Date) {
 type RouteParams = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, { params }: RouteParams) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN"]);
+  if (auth.denied) return auth.denied;
+
   try {
     const { id } = await params;
     const body = schema.parse(await req.json());

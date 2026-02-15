@@ -1,6 +1,7 @@
 import { TutorWeekPlanStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 
+import { requireDemoRole } from "@/lib/api-auth";
 import { localDateKey, localWeekday } from "@/lib/scheduling";
 import { prisma } from "@/lib/prisma";
 
@@ -30,6 +31,9 @@ function nextMonday() {
 }
 
 export async function GET(req: Request) {
+  const auth = requireDemoRole(req, ["OWNER", "ADMIN", "TUTOR"]);
+  if (auth.denied) return auth.denied;
+
   const url = new URL(req.url);
   const tenantId = url.searchParams.get("tenantId");
   const tutorId = url.searchParams.get("tutorId");
