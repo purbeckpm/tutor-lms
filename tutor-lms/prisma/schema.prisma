@@ -1,0 +1,527 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+
+enum RoleType {
+  ADMIN
+  SALES
+  TUTOR
+  PARENT
+  FINANCE
+}
+
+enum AccountStatus {
+  PROSPECT
+  ACTIVE
+  INACTIVE
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  DISQUALIFIED
+  CONVERTED
+}
+
+enum OpportunityStage {
+  DISCOVERY
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum AgreementStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ENDED
+  CANCELED
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELED
+}
+
+enum SessionStatus {
+  PLANNED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+  OVERDUE
+}
+
+enum InvoiceLineKind {
+  SESSION
+  MANUAL_SERVICE
+  ADJUSTMENT
+  CREDIT
+}
+
+enum PaymentMethod {
+  ACH
+  CARD
+  CHECK
+  CASH
+  WIRE
+  OTHER
+}
+
+enum AccountUserRole {
+  OWNER
+  BILLING_CONTACT
+  GUARDIAN
+  VIEWER
+}
+
+model Tenant {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  timezone     String   @default("America/Los_Angeles")
+  currencyCode String   @default("USD") @map("currency_code") @db.Char(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  users            User[]
+  userRoles        UserRole[]
+  accounts         Account[]
+  accountUsers     AccountUser[]
+  leads            Lead[]
+  opportunities    Opportunity[]
+  services         Service[]
+  tutors           Tutor[]
+  students         Student[]
+  studentGuardians StudentGuardian[]
+  agreements       ServiceAgreement[]
+  enrollments      Enrollment[]
+  sessions         TutoringSession[]
+  invoices         Invoice[]
+  invoiceLines     InvoiceLine[]
+  payments         Payment[]
+  paymentAllocs    PaymentAllocation[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  email        String
+  passwordHash String     @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  status       UserStatus @default(INVITED)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userRoles          UserRole[]
+  accountMemberships AccountUser[]
+  ownedLeads         Lead[]             @relation("LeadOwner")
+  ownedOpportunities Opportunity[]      @relation("OpportunityOwner")
+  tutorProfile       Tutor?
+  guardianLinks      StudentGuardian[]  @relation("GuardianUser")
+  agreementsCreated  ServiceAgreement[] @relation("AgreementCreatedBy")
+  sessionsCreated    TutoringSession[]  @relation("SessionCreatedBy")
+  invoicesCreated    Invoice[]          @relation("InvoiceCreatedBy")
+  paymentsCreated    Payment[]          @relation("PaymentCreatedBy")
+
+  @@unique([tenantId, email])
+  @@map("users")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      RoleType
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([tenantId, role])
+  @@map("user_roles")
+}
+
+model Account {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  accountCode       String?       @map("account_code")
+  name              String
+  status            AccountStatus @default(PROSPECT)
+  primaryEmail      String?       @map("primary_email")
+  primaryPhone      String?       @map("primary_phone")
+  billingDayOfMonth Int?          @map("billing_day_of_month")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users         AccountUser[]
+  leads         Lead[]             @relation("LeadConvertedAccount")
+  opportunities Opportunity[]
+  students      Student[]
+  agreements    ServiceAgreement[]
+  invoices      Invoice[]
+  payments      Payment[]
+
+  @@unique([tenantId, accountCode])
+  @@index([tenantId, status])
+  @@map("accounts")
+}
+
+model AccountUser {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  accountId String          @map("account_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  role      AccountUserRole
+  isPrimary Boolean         @default(false) @map("is_primary")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, userId, role])
+  @@index([accountId])
+  @@index([userId])
+  @@map("account_users")
+}
+
+model Lead {
+  id                 String     @id @default(uuid()) @db.Uuid
+  tenantId           String     @map("tenant_id") @db.Uuid
+  ownerUserId        String?    @map("owner_user_id") @db.Uuid
+  accountName        String     @map("account_name")
+  contactName        String?    @map("contact_name")
+  contactEmail       String?    @map("contact_email")
+  contactPhone       String?    @map("contact_phone")
+  source             String?
+  status             LeadStatus @default(NEW)
+  notes              String?
+  convertedAccountId String?    @map("converted_account_id") @db.Uuid
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant           Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner            User?         @relation("LeadOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  convertedAccount Account?      @relation("LeadConvertedAccount", fields: [convertedAccountId], references: [id], onDelete: SetNull)
+  opportunities    Opportunity[]
+
+  @@index([tenantId, status])
+  @@map("leads")
+}
+
+model Opportunity {
+  id                      String           @id @default(uuid()) @db.Uuid
+  tenantId                String           @map("tenant_id") @db.Uuid
+  leadId                  String?          @map("lead_id") @db.Uuid
+  accountId               String?          @map("account_id") @db.Uuid
+  ownerUserId             String?          @map("owner_user_id") @db.Uuid
+  name                    String
+  stage                   OpportunityStage @default(DISCOVERY)
+  expectedMonthlyHours    Int?             @map("expected_monthly_hours")
+  proposedHourlyRateCents Int?             @map("proposed_hourly_rate_cents")
+  expectedCloseDate       DateTime?        @map("expected_close_date") @db.Date
+  notes                   String?
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead       Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  account    Account?           @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  owner      User?              @relation("OpportunityOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  agreements ServiceAgreement[]
+
+  @@index([tenantId, stage])
+  @@map("opportunities")
+}
+
+model Service {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  serviceCode            String   @map("service_code")
+  name                   String
+  description            String?
+  defaultHourlyRateCents Int      @map("default_hourly_rate_cents")
+  isActive               Boolean  @default(true) @map("is_active")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agreements ServiceAgreement[]
+
+  @@unique([tenantId, serviceCode])
+  @@map("services")
+}
+
+model Tutor {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  userId             String   @unique @map("user_id") @db.Uuid
+  hourlyPayRateCents Int?     @map("hourly_pay_rate_cents")
+  bio                String?
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollments Enrollment[]
+  sessions    TutoringSession[]
+
+  @@map("tutors")
+}
+
+model Student {
+  id         String        @id @default(uuid()) @db.Uuid
+  tenantId   String        @map("tenant_id") @db.Uuid
+  accountId  String        @map("account_id") @db.Uuid
+  fullName   String        @map("full_name")
+  gradeLevel String?       @map("grade_level")
+  goals      String?
+  status     StudentStatus @default(ACTIVE)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account     Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  subjects    StudentSubject[]
+  guardians   StudentGuardian[]
+  enrollments Enrollment[]
+  sessions    TutoringSession[]
+
+  @@index([tenantId, status])
+  @@index([accountId])
+  @@map("students")
+}
+
+model StudentSubject {
+  studentId String  @map("student_id") @db.Uuid
+  subject   String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, subject])
+  @@map("student_subjects")
+}
+
+model StudentGuardian {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  studentId         String   @map("student_id") @db.Uuid
+  guardianUserId    String   @map("guardian_user_id") @db.Uuid
+  relationshipLabel String?  @map("relationship_label")
+  isPrimary         Boolean  @default(false) @map("is_primary")
+  canViewProgress   Boolean  @default(true) @map("can_view_progress")
+  canManageBilling  Boolean  @default(true) @map("can_manage_billing")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student      Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardianUser User    @relation("GuardianUser", fields: [guardianUserId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, guardianUserId])
+  @@map("student_guardians")
+}
+
+model ServiceAgreement {
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  accountId       String          @map("account_id") @db.Uuid
+  opportunityId   String?         @map("opportunity_id") @db.Uuid
+  serviceId       String          @map("service_id") @db.Uuid
+  status          AgreementStatus @default(DRAFT)
+  startDate       DateTime        @map("start_date") @db.Date
+  endDate         DateTime?       @map("end_date") @db.Date
+  hourlyRateCents Int             @map("hourly_rate_cents")
+  notes           String?
+  createdByUserId String?         @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account       Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  opportunity   Opportunity?  @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  createdByUser User?         @relation("AgreementCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  enrollments   Enrollment[]
+  invoiceLines  InvoiceLine[]
+
+  @@index([accountId])
+  @@map("service_agreements")
+}
+
+model Enrollment {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  agreementId String           @map("agreement_id") @db.Uuid
+  studentId   String           @map("student_id") @db.Uuid
+  tutorId     String?          @map("tutor_id") @db.Uuid
+  status      EnrollmentStatus @default(ACTIVE)
+  startDate   DateTime         @map("start_date") @db.Date
+  endDate     DateTime?        @map("end_date") @db.Date
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agreement ServiceAgreement  @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  student   Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor     Tutor?            @relation(fields: [tutorId], references: [id], onDelete: SetNull)
+  sessions  TutoringSession[]
+
+  @@unique([agreementId, studentId])
+  @@index([studentId])
+  @@index([tutorId])
+  @@map("enrollments")
+}
+
+model TutoringSession {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  enrollmentId    String        @map("enrollment_id") @db.Uuid
+  studentId       String        @map("student_id") @db.Uuid
+  tutorId         String        @map("tutor_id") @db.Uuid
+  startsAt        DateTime      @map("starts_at") @db.Timestamptz(6)
+  durationHours   Int           @default(1) @map("duration_hours")
+  status          SessionStatus @default(PLANNED)
+  summary         String?
+  internalNotes   String?       @map("internal_notes")
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enrollment    Enrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  student       Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor         Tutor         @relation(fields: [tutorId], references: [id], onDelete: Restrict)
+  createdByUser User?         @relation("SessionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  invoiceLines  InvoiceLine[]
+
+  @@index([tutorId, startsAt])
+  @@index([studentId, startsAt])
+  @@index([tenantId, status])
+  @@map("tutoring_sessions")
+}
+
+model Invoice {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  accountId       String        @map("account_id") @db.Uuid
+  invoiceNumber   String        @map("invoice_number")
+  status          InvoiceStatus @default(DRAFT)
+  issuedAt        DateTime?     @map("issued_at") @db.Timestamptz(6)
+  dueAt           DateTime?     @map("due_at") @db.Timestamptz(6)
+  periodStart     DateTime?     @map("period_start") @db.Date
+  periodEnd       DateTime?     @map("period_end") @db.Date
+  subtotalCents   Int           @default(0) @map("subtotal_cents")
+  discountCents   Int           @default(0) @map("discount_cents")
+  taxCents        Int           @default(0) @map("tax_cents")
+  totalCents      Int           @default(0) @map("total_cents")
+  balanceCents    Int           @default(0) @map("balance_cents")
+  notes           String?
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdByUser      User?               @relation("InvoiceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  lines              InvoiceLine[]
+  paymentAllocations PaymentAllocation[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([accountId, status])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id             String          @id @default(uuid()) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  invoiceId      String          @map("invoice_id") @db.Uuid
+  kind           InvoiceLineKind
+  description    String
+  sessionId      String?         @unique @map("session_id") @db.Uuid
+  agreementId    String?         @map("agreement_id") @db.Uuid
+  quantityHours  Int             @default(1) @map("quantity_hours")
+  unitRateCents  Int             @map("unit_rate_cents")
+  lineTotalCents Int             @map("line_total_cents")
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice   Invoice           @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  session   TutoringSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  agreement ServiceAgreement? @relation(fields: [agreementId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId, sortOrder])
+  @@map("invoice_lines")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  accountId       String        @map("account_id") @db.Uuid
+  receivedAt      DateTime      @default(now()) @map("received_at") @db.Timestamptz(6)
+  amountCents     Int           @map("amount_cents")
+  method          PaymentMethod
+  reference       String?
+  notes           String?
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account       Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  createdByUser User?               @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  allocations   PaymentAllocation[]
+
+  @@index([accountId, receivedAt(sort: Desc)])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  paymentId   String   @map("payment_id") @db.Uuid
+  invoiceId   String   @map("invoice_id") @db.Uuid
+  amountCents Int      @map("amount_cents")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, invoiceId])
+  @@map("payment_allocations")
+}
