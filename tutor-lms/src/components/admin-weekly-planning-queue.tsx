@@ -153,13 +153,14 @@ export default function AdminWeeklyPlanningQueue({
           {initialItems.map((item) => {
             const open = openId === item.id;
             const draft = drafts[item.id];
+            const draftHours = (draft?.slots ?? []).reduce((sum, slot) => sum + slot.durationHours, 0);
 
             return (
               <li key={item.id} className="rounded border p-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span>
                     {item.studentName} · week {new Date(item.weekStartDate).toLocaleDateString()} ·
-                    {` ${item.totalRequestedHours}h · ${item.slotCount} slots · ${item.status}`}
+                    {` ${draftHours || item.totalRequestedHours}h · ${(draft?.slots.length ?? item.slotCount)} slots · ${item.status}`}
                   </span>
 
                   <div className="flex gap-2">
@@ -174,16 +175,19 @@ export default function AdminWeeklyPlanningQueue({
                     <button
                       type="button"
                       className="rounded border px-2 py-1 text-xs"
-                      disabled={busyId === item.id}
+                      disabled={busyId === item.id || (draft?.slots.length ?? item.slotCount) === 0}
                       onClick={() => void finalize(item.id)}
                     >
-                      finalize
+                      {busyId === item.id ? "Finalizing..." : "finalize"}
                     </button>
                   </div>
                 </div>
 
                 {open && draft ? (
                   <div className="mt-3 space-y-2 rounded border p-2">
+                    <div className="text-xs text-zinc-500">
+                      Adjust slots/tutors as needed, save edits, then finalize to create scheduling requests.
+                    </div>
                     <label className="text-xs block">
                       Admin notes
                       <input

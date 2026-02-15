@@ -46,6 +46,10 @@ function minuteLabel(minute: number | null) {
   return `${h}:${m}`;
 }
 
+function weekdayLabel(weekday: number) {
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday] ?? "?";
+}
+
 function nextMondayDateInput() {
   const now = new Date();
   const day = now.getDay();
@@ -101,6 +105,9 @@ export default function TutorScheduleManager({
     return d.toLocaleDateString();
   }, [weekStart]);
 
+  const hasValidWeeklyRange = weeklyForm.endHour > weeklyForm.startHour;
+  const hasValidExceptionRange = exceptionForm.fullDay || exceptionForm.endHour > exceptionForm.startHour;
+
   async function refreshWeekly() {
     const res = await fetch(
       `/api/v1/scheduling/availability/weekly?tenantId=${tenantId}&tutorId=${tutorId}`,
@@ -124,6 +131,8 @@ export default function TutorScheduleManager({
   }
 
   async function addWeeklyWindow() {
+    if (!hasValidWeeklyRange) return;
+
     setBusy(true);
     try {
       const payload = {
@@ -169,7 +178,7 @@ export default function TutorScheduleManager({
   }
 
   async function addTimeOff() {
-    if (!exceptionForm.date) return;
+    if (!exceptionForm.date || !hasValidExceptionRange) return;
 
     setBusy(true);
     try {
@@ -339,10 +348,13 @@ export default function TutorScheduleManager({
               </select>
             </label>
           </div>
+          {!hasValidWeeklyRange ? (
+            <div className="text-xs text-red-600">End hour must be later than start hour.</div>
+          ) : null}
           <button
             type="button"
             className="rounded border px-3 py-1.5"
-            disabled={busy}
+            disabled={busy || !hasValidWeeklyRange}
             onClick={() => void addWeeklyWindow()}
           >
             Save weekly window
@@ -410,10 +422,13 @@ export default function TutorScheduleManager({
               />
             </label>
           </div>
+          {!hasValidExceptionRange ? (
+            <div className="text-xs text-red-600">Exception end hour must be later than start hour.</div>
+          ) : null}
           <button
             type="button"
             className="rounded border px-3 py-1.5"
-            disabled={busy || !exceptionForm.date}
+            disabled={busy || !exceptionForm.date || !hasValidExceptionRange}
             onClick={() => void addTimeOff()}
           >
             Submit time-off
@@ -430,7 +445,7 @@ export default function TutorScheduleManager({
             {weekly.map((window) => (
               <li key={window.id} className="flex items-center justify-between gap-2">
                 <span>
-                  Day {window.weekday} · {minuteLabel(window.startMinute)}-{minuteLabel(window.endMinute)} ·
+                  {weekdayLabel(window.weekday)} · {minuteLabel(window.startMinute)}-{minuteLabel(window.endMinute)} ·
                   {` ${window.modality} · ${window.subject}`}
                 </span>
                 <button
@@ -502,7 +517,7 @@ export default function TutorScheduleManager({
             {preview.map((day) => (
               <li key={day.date} className="rounded border p-2">
                 <div className="flex items-center justify-between">
-                  <div className="font-medium">{day.date}</div>
+                  <div className="font-medium">{weekdayLabel(day.weekday)} {day.date}</div>
                   <button
                     type="button"
                     className="rounded border px-2 py-0.5 text-xs"

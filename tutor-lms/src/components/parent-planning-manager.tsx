@@ -266,6 +266,30 @@ export default function ParentPlanningManager({
     .reduce((sum, block) => sum + Math.max(0, block.purchasedHours - block.consumedHours), 0);
 
   const selectedCount = Object.keys(selectedSlots).length;
+  const hasValidHourRange = requestForm.endHour > requestForm.startHour;
+  const selectedSummary = Object.values(selectedSlots)
+    .sort((a, b) => (a.weekday - b.weekday) || (a.startMinute - b.startMinute))
+    .map((slot) => `${weekdayLabel(slot.weekday)} ${hourLabel(Math.floor(slot.startMinute / 60))}`)
+    .join(", ");
+
+  function clearSelectedSlots() {
+    setSelectedSlots({});
+  }
+
+  function selectAllOpenSlots() {
+    if (!board) return;
+
+    const next: Record<string, { weekday: number; startMinute: number }> = {};
+    for (const day of board.days) {
+      for (const slot of day.slots) {
+        if (slot.status !== "OPEN") continue;
+        const key = `${day.date}-${slot.startMinute}`;
+        next[key] = { weekday: day.weekday, startMinute: slot.startMinute };
+      }
+    }
+
+    setSelectedSlots(next);
+  }
 
   return (
     <section className="space-y-4 rounded-lg border p-4 text-sm">
@@ -342,8 +366,8 @@ export default function ParentPlanningManager({
       <div className="rounded-md border p-3 space-y-3">
         <div className="font-medium">Visual week-ahead planner</div>
         <p className="text-zinc-600">
-          Green means likely available. Yellow means already requested (pending/approved but not yet confirmed).
-          Blue means confirmed. Select green cells to request them; admin confirms later.
+          Start by loading a map, then click green cells to build your weekly request. Yellow is already
+          requested, blue is confirmed, and gray is unavailable.
         </p>
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -451,14 +475,34 @@ export default function ParentPlanningManager({
           </label>
         </div>
 
+        {!hasValidHourRange ? (
+          <div className="text-xs text-red-600">Day end must be later than day start.</div>
+        ) : null}
+
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className="rounded border px-3 py-1.5"
-            disabled={busy || !requestForm.studentId || !requestForm.subject}
+            disabled={busy || !requestForm.studentId || !requestForm.subject || !hasValidHourRange}
             onClick={() => void loadAvailabilityBoard()}
           >
-            Load availability map
+            {busy ? "Loading..." : "Load availability map"}
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-1.5"
+            disabled={busy || !board}
+            onClick={selectAllOpenSlots}
+          >
+            Select all open
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-1.5"
+            disabled={busy || selectedCount === 0}
+            onClick={clearSelectedSlots}
+          >
+            Clear selected
           </button>
           <button
             type="button"
@@ -466,9 +510,15 @@ export default function ParentPlanningManager({
             disabled={busy || selectedCount === 0}
             onClick={() => void submitWeeklyRequest()}
           >
-            Submit selected slots ({selectedCount})
+            {busy ? "Submitting..." : `Submit selected slots (${selectedCount})`}
           </button>
         </div>
+
+        {selectedCount > 0 ? (
+          <div className="text-xs text-zinc-600">
+            Selected: {selectedSummary}
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap gap-3 text-xs">
           <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded bg-emerald-200 border" /> open</span>
