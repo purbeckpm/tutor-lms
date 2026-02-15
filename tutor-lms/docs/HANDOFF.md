@@ -15,6 +15,10 @@ Implemented and validated:
 - Route-level demo-role RBAC guards on critical scheduling/profile routes.
 - Concurrency hardening in request review (atomic claim + conflict semantics).
 - Audit events model + logging for key transitions + read API.
+- Extended audit coverage for billing and tutor-assignment mutations:
+  - invoice generation
+  - payment recording/allocation
+  - enrollment tutor assignment during approval.
 
 ## 2) Key Decisions (do not regress)
 
@@ -36,9 +40,9 @@ Implemented and validated:
 
 ## 4) Priority Next Tasks
 
-1. Expand audit coverage:
-   - enrollment/tutor-assignment changes
-   - billing mutations (invoice/payment adjustments)
+1. Expand audit coverage further:
+   - invoice/payment edits, reversals, void/refund paths
+   - additional enrollment lifecycle transitions beyond tutor assignment
 2. Add E2E test pack for:
    - contested pending queue
    - first-request priority

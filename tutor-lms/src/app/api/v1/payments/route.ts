@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
 import { deriveInvoiceStatus } from "@/lib/billing";
+import { recordAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 const allocationSchema = z.object({
@@ -229,6 +230,25 @@ export async function POST(req: Request) {
               },
             },
           },
+        },
+      });
+
+      await recordAuditEvent(tx, {
+        tenantId: body.tenantId,
+        actorUserId: body.createdByUserId,
+        entityType: "PAYMENT",
+        entityId: payment.id,
+        action: "RECORDED",
+        summary: "Payment recorded and allocated",
+        metadata: {
+          accountId: body.accountId,
+          amountCents: body.amountCents,
+          unappliedCents: remainingCents,
+          allocations:
+            hydratedPayment?.allocations.map((allocation) => ({
+              invoiceId: allocation.invoiceId,
+              amountCents: allocation.amountCents,
+            })) ?? [],
         },
       });
 

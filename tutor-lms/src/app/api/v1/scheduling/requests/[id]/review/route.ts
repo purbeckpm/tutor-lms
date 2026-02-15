@@ -275,6 +275,20 @@ export async function POST(req: Request, { params }: RouteParams) {
           where: { id: enrollment.id },
           data: { tutorId: approvedTutorId },
         });
+
+        await recordAuditEvent(tx, {
+          tenantId: body.tenantId,
+          actorUserId: body.reviewerUserId,
+          actorRole: auth.role,
+          entityType: "ENROLLMENT",
+          entityId: enrollment.id,
+          action: "TUTOR_ASSIGNED",
+          summary: "Enrollment tutor assigned during session request approval",
+          metadata: {
+            tutorId: approvedTutorId,
+            sessionRequestId: requestRecord.id,
+          },
+        });
       }
 
       const session = await tx.tutoringSession.create({

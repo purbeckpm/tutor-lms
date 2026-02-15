@@ -2,6 +2,7 @@ import { InvoiceLineKind, InvoiceStatus, SessionStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { recordAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 const generateInvoiceSchema = z.object({
@@ -168,6 +169,21 @@ export async function POST(req: Request) {
           include: {
             lines: { orderBy: { sortOrder: "asc" } },
             account: { select: { id: true, name: true } },
+          },
+        });
+
+        await recordAuditEvent(tx, {
+          tenantId: body.tenantId,
+          actorUserId: body.createdByUserId,
+          entityType: "INVOICE",
+          entityId: invoice.id,
+          action: "GENERATED",
+          summary: "Invoice generated from completed uninvoiced sessions",
+          metadata: {
+            accountId: body.accountId,
+            billedSessionCount: sessions.length,
+            totalCents,
+            dueAt: dueAt.toISOString(),
           },
         });
 
