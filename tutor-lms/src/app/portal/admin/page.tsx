@@ -42,7 +42,7 @@ export default async function AdminPage() {
     );
   }
 
-  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount, weeklyPlanning] =
+  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount, weeklyPlanning, tutors] =
     await Promise.all([
       prisma.student.findFirst({
         where: { tenantId: tenant.id },
@@ -85,10 +85,25 @@ export default async function AdminPage() {
         where: { tenantId: tenant.id },
         include: {
           student: { select: { fullName: true } },
-          slots: { select: { id: true } },
+          slots: {
+            select: {
+              id: true,
+              weekday: true,
+              startMinute: true,
+              durationHours: true,
+              subject: true,
+              modality: true,
+              requestedTutorId: true,
+            },
+          },
         },
         orderBy: [{ weekStartDate: "desc" }, { createdAt: "desc" }],
         take: 12,
+      }),
+      prisma.tutor.findMany({
+        where: { tenantId: tenant.id, isActive: true },
+        include: { user: { select: { firstName: true, lastName: true } } },
+        orderBy: [{ user: { firstName: "asc" } }, { user: { lastName: "asc" } }],
       }),
     ]);
 
@@ -190,6 +205,12 @@ export default async function AdminPage() {
           status: item.status,
           totalRequestedHours: item.totalRequestedHours,
           slotCount: item.slots.length,
+          notes: item.notes,
+          slots: item.slots,
+        }))}
+        tutorOptions={tutors.map((tutor) => ({
+          id: tutor.id,
+          name: `${tutor.user.firstName} ${tutor.user.lastName}`,
         }))}
       />
 
