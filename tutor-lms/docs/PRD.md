@@ -103,3 +103,65 @@ All instructional work is sold, taught, and billed in **whole-hour increments**.
 - Billing model includes prepaid hour blocks (e.g., 80h at agreed rate) consumed as sessions are delivered/scheduled outcomes posted.
 - Missed-excused hours do not consume prepaid hours.
 - Owner timezone setting is required for interpreting scheduling cutoff policy.
+
+## 11) Build Progress Snapshot (implemented, 2026-02-15)
+
+### Scheduling + Planning (implemented)
+- Tutor week-ahead planning UX implemented (copy-forward from recurring availability + day-off/time-off exceptions).
+- Tutor week-plan submission workflow implemented:
+  - `DRAFT` -> `SUBMITTED` state for tutor week plans.
+  - Parent-facing availability board only includes tutors with submitted week plans for that week.
+  - Any tutor availability mutation auto-reverts submitted week plan back to `DRAFT`.
+- Parent availability board implemented with explicit slot states and batch submission flow.
+- Parent can request contested pending slots (non-finalized slots remain requestable).
+- Queue semantics implemented and surfaced in UI:
+  - pending request counts/position context
+  - explicit "first request gets priority" enforcement at approval time.
+- Admin weekly planning queue implemented:
+  - request detail review/edit
+  - slot-level edits
+  - materialize to session requests
+  - lane/ordering cues for operational clarity.
+- Admin final session request review UI implemented (approve/reject/cancel).
+
+### Tutor Selection + Profile Quality (implemented)
+- Parent multi-tutor selection added per requested slot.
+- Parent sees tutor-level comparison metadata in planner (preference and workload stats).
+- Tutor profile builder implemented and parent-facing:
+  - education, photo URL, bio, timezone, modality flags (online/in-person), area served.
+- Tutor capabilities API + management UI implemented.
+- Parent subject options now include active tutor capabilities (supply-driven subject picker).
+
+### Timezone + Consistency Hardening (implemented)
+- Fixed timezone alignment issues across:
+  - weekly availability board calculations
+  - weekly planning materialization to session requests
+  - scheduling availability validation.
+- Standardized whole-hour constraints in review/approval paths.
+
+### Auth, RBAC, and API Guardrails (implemented)
+- Added shared API auth guard utility (`src/lib/api-auth.ts`).
+- Enforced route-level role checks across critical scheduling/weekly-planning/tutor-profile APIs.
+- Added role-specific rule constraints in submission/review flows.
+
+### Reliability + Concurrency Hardening (implemented)
+- Session request review path hardened for concurrent reviewers:
+  - atomic status-claim semantics
+  - conflict responses when request already resolved
+  - idempotent reuse behavior to avoid duplicate session creation.
+
+### Auditability (implemented)
+- Added `audit_events` data model and migration.
+- Added reusable audit writer helper (`src/lib/audit.ts`).
+- Transition logging added for critical operations:
+  - session request approve/reject/cancel
+  - weekly planning request edits
+  - weekly planning materialization events.
+- Added admin/owner audit read endpoint:
+  - `GET /api/v1/audit/events`.
+
+## 12) Immediate Next Hardening Priorities
+1. Expand audit coverage to billing mutations and enrollment/tutor-assignment changes.
+2. Add E2E tests for contested queues, first-request priority, timezone boundaries, and multi-tutor flows.
+3. Add notification layer (parent/tutor/admin) for state transitions.
+4. Continue tenant/account scope verification consistency (403 vs 404 policy and leak resistance).
