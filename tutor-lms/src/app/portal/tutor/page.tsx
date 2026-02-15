@@ -1,5 +1,6 @@
 import { SessionRequestStatus } from "@prisma/client";
 
+import TutorScheduleManager from "@/components/tutor-schedule-manager";
 import { prisma } from "@/lib/prisma";
 
 export default async function TutorPage() {
@@ -18,7 +19,7 @@ export default async function TutorPage() {
       availabilityExceptions: {
         where: { isActive: true },
         orderBy: { exceptionDate: "asc" },
-        take: 8,
+        take: 30,
       },
       preferredByStudents: {
         include: {
@@ -74,37 +75,26 @@ export default async function TutorPage() {
         )}
       </div>
 
-      <div className="rounded-lg border p-4 text-sm">
-        <div className="font-medium">Weekly availability</div>
-        {tutor.weeklyAvailabilities.length === 0 ? (
-          <div className="mt-2 text-zinc-500">No weekly availability set yet.</div>
-        ) : (
-          <ul className="mt-2 space-y-1 text-zinc-700">
-            {tutor.weeklyAvailabilities.map((availability) => (
-              <li key={availability.id}>
-                Day {availability.weekday} · {availability.startMinute}-{availability.endMinute} ·
-                {` ${availability.modality} · ${availability.subject}`}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-4 text-sm">
-        <div className="font-medium">Availability exceptions</div>
-        {tutor.availabilityExceptions.length === 0 ? (
-          <div className="mt-2 text-zinc-500">No availability exceptions set.</div>
-        ) : (
-          <ul className="mt-2 space-y-1 text-zinc-700">
-            {tutor.availabilityExceptions.map((exception) => (
-              <li key={exception.id}>
-                {new Date(exception.exceptionDate).toLocaleDateString()} · {exception.kind} ·
-                {` ${exception.startMinute ?? 0}-${exception.endMinute ?? 1440}`}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <TutorScheduleManager
+        tenantId={tutor.tenantId}
+        tutorId={tutor.id}
+        initialWeekly={tutor.weeklyAvailabilities.map((row) => ({
+          id: row.id,
+          weekday: row.weekday,
+          startMinute: row.startMinute,
+          endMinute: row.endMinute,
+          modality: row.modality,
+          subject: row.subject,
+        }))}
+        initialExceptions={tutor.availabilityExceptions.map((row) => ({
+          id: row.id,
+          exceptionDate: row.exceptionDate.toISOString(),
+          kind: row.kind,
+          startMinute: row.startMinute,
+          endMinute: row.endMinute,
+          notes: row.notes,
+        }))}
+      />
 
       <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Capabilities</div>
