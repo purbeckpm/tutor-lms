@@ -70,6 +70,12 @@ function dateKeyForWeekday(weekStartDate: Date, targetWeekday: number, timezone:
 type TutorStats = {
   tutorId: string;
   tutorName: string;
+  photoUrl: string | null;
+  education: string | null;
+  bio: string | null;
+  areaServed: string | null;
+  offersOnline: boolean;
+  offersInPerson: boolean;
   preferenceRank: number | null;
   recentCompletedSessions: number;
   lifetimeCompletedSessions: number;
@@ -314,7 +320,16 @@ export async function POST(req: Request) {
       tutorIds.length
         ? prisma.tutor.findMany({
             where: { id: { in: tutorIds } },
-            include: { user: { select: { firstName: true, lastName: true } } },
+            select: {
+              id: true,
+              photoUrl: true,
+              education: true,
+              bio: true,
+              areaServed: true,
+              offersOnline: true,
+              offersInPerson: true,
+              user: { select: { firstName: true, lastName: true } },
+            },
           })
         : Promise.resolve([]),
       tutorIds.length
@@ -356,6 +371,7 @@ export async function POST(req: Request) {
     const tutorNameById = new Map(
       tutorProfiles.map((tutor) => [tutor.id, `${tutor.user.firstName} ${tutor.user.lastName}`]),
     );
+    const tutorById = new Map(tutorProfiles.map((tutor) => [tutor.id, tutor]));
     const completedByTutorId = new Map(completedAgg.map((row) => [row.tutorId, row._count._all]));
     const noShowByTutorId = new Map(noShowAgg.map((row) => [row.tutorId, row._count._all]));
     const recentCompletedByTutorId = new Map(
@@ -368,10 +384,17 @@ export async function POST(req: Request) {
       const noShowCount = noShowByTutorId.get(tutorId) ?? 0;
       const totalTracked = lifetimeCompletedSessions + noShowCount;
       const noShowRatePct = totalTracked > 0 ? Math.round((noShowCount / totalTracked) * 100) : 0;
+      const tutor = tutorById.get(tutorId);
 
       tutorStatsById.set(tutorId, {
         tutorId,
         tutorName: tutorNameById.get(tutorId) ?? "Unknown tutor",
+        photoUrl: tutor?.photoUrl ?? null,
+        education: tutor?.education ?? null,
+        bio: tutor?.bio ?? null,
+        areaServed: tutor?.areaServed ?? null,
+        offersOnline: tutor?.offersOnline ?? true,
+        offersInPerson: tutor?.offersInPerson ?? false,
         preferenceRank: preferenceByTutorId.get(tutorId) ?? null,
         recentCompletedSessions: recentCompletedByTutorId.get(tutorId) ?? 0,
         lifetimeCompletedSessions,

@@ -379,6 +379,11 @@ model Tutor {
   userId             String   @unique @map("user_id") @db.Uuid
   hourlyPayRateCents Int?     @map("hourly_pay_rate_cents")
   bio                String?
+  education          String?
+  photoUrl           String?  @map("photo_url")
+  offersOnline       Boolean  @default(true) @map("offers_online")
+  offersInPerson     Boolean  @default(false) @map("offers_in_person")
+  areaServed         String?  @map("area_served")
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

@@ -1,5 +1,6 @@
 import { SessionRequestStatus } from "@prisma/client";
 
+import TutorProfileManager from "@/components/tutor-profile-manager";
 import TutorScheduleManager from "@/components/tutor-schedule-manager";
 import { prisma } from "@/lib/prisma";
 
@@ -7,7 +8,7 @@ export default async function TutorPage() {
   const tutor = await prisma.tutor.findFirst({
     where: { isActive: true },
     include: {
-      user: { select: { firstName: true, lastName: true } },
+      user: { select: { firstName: true, lastName: true, timezone: true } },
       capabilities: {
         where: { isActive: true },
         orderBy: [{ subject: "asc" }, { modality: "asc" }],
@@ -59,6 +60,28 @@ export default async function TutorPage() {
           Logged in as {tutor.user.firstName} {tutor.user.lastName}
         </p>
       </div>
+
+      <TutorProfileManager
+        tenantId={tutor.tenantId}
+        tutorId={tutor.id}
+        initial={{
+          firstName: tutor.user.firstName,
+          lastName: tutor.user.lastName,
+          timezone: tutor.user.timezone ?? "",
+          education: tutor.education ?? "",
+          photoUrl: tutor.photoUrl ?? "",
+          bio: tutor.bio ?? "",
+          offersOnline: tutor.offersOnline,
+          offersInPerson: tutor.offersInPerson,
+          areaServed: tutor.areaServed ?? "",
+        }}
+        initialCapabilities={tutor.capabilities.map((cap) => ({
+          subject: cap.subject,
+          modality: cap.modality,
+          minGradeLevel: cap.minGradeLevel,
+          maxGradeLevel: cap.maxGradeLevel,
+        }))}
+      />
 
       <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Pending scheduling requests</div>

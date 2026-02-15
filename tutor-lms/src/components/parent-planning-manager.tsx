@@ -20,6 +20,12 @@ type HourBlockItem = {
 type BoardTutorStat = {
   tutorId: string;
   tutorName: string;
+  photoUrl: string | null;
+  education: string | null;
+  bio: string | null;
+  areaServed: string | null;
+  offersOnline: boolean;
+  offersInPerson: boolean;
   preferenceRank: number | null;
   recentCompletedSessions: number;
   lifetimeCompletedSessions: number;
@@ -101,11 +107,13 @@ export default function ParentPlanningManager({
   tenantId,
   accountId,
   students,
+  availableSubjects,
   initialHourBlocks,
 }: {
   tenantId: string;
   accountId: string;
   students: StudentOption[];
+  availableSubjects: string[];
   initialHourBlocks: HourBlockItem[];
 }) {
   const router = useRouter();
@@ -121,7 +129,7 @@ export default function ParentPlanningManager({
   });
 
   const firstStudent = students[0];
-  const firstSubject = firstStudent?.subjects[0] ?? "Math";
+  const firstSubject = firstStudent?.subjects[0] ?? availableSubjects[0] ?? "Math";
 
   const [requestForm, setRequestForm] = useState({
     studentId: firstStudent?.id ?? "",
@@ -142,6 +150,11 @@ export default function ParentPlanningManager({
     () => students.find((student) => student.id === requestForm.studentId),
     [students, requestForm.studentId],
   );
+
+  const selectableSubjects = useMemo(() => {
+    const set = new Set<string>([...(selectedStudent?.subjects ?? []), ...availableSubjects]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [selectedStudent?.subjects, availableSubjects]);
 
   async function refreshHourBlocks() {
     const res = await fetch(
@@ -479,7 +492,7 @@ export default function ParentPlanningManager({
               onChange={(e) => setRequestForm((v) => ({ ...v, subject: e.target.value }))}
             />
             <datalist id="student-subjects">
-              {(selectedStudent?.subjects ?? []).map((subject) => (
+              {selectableSubjects.map((subject) => (
                 <option key={subject} value={subject} />
               ))}
             </datalist>
@@ -598,29 +611,49 @@ export default function ParentPlanningManager({
                   const slotB = b[1];
                   return (slotA.weekday - slotB.weekday) || (slotA.startMinute - slotB.startMinute);
                 })
-                .map(([key, slot]) => (
-                  <div key={key} className="rounded border p-2">
-                    <div className="text-xs text-zinc-700">
-                      {weekdayLabel(slot.weekday)} {hourLabel(Math.floor(slot.startMinute / 60))}
+                .map(([key, slot]) => {
+                  const selectedTutor = slot.availableTutors.find(
+                    (tutor) => tutor.tutorId === slot.requestedTutorId,
+                  );
+
+                  return (
+                    <div key={key} className="rounded border p-2">
+                      <div className="text-xs text-zinc-700">
+                        {weekdayLabel(slot.weekday)} {hourLabel(Math.floor(slot.startMinute / 60))}
+                      </div>
+                      <select
+                        className="mt-1 w-full rounded border px-2 py-1 text-xs"
+                        value={slot.requestedTutorId ?? ""}
+                        onChange={(e) => setTutorForSelectedSlot(key, e.target.value)}
+                      >
+                        <option value="">No preference</option>
+                        {slot.availableTutors.map((tutor) => (
+                          <option key={tutor.tutorId} value={tutor.tutorId}>
+                            {tutor.tutorName}
+                            {tutor.preferenceRank ? ` · preferred #${tutor.preferenceRank}` : ""}
+                            {` · ${tutor.recentCompletedSessions} recent`}
+                            {` · ${tutor.lifetimeCompletedSessions} completed`}
+                            {` · ${tutor.noShowRatePct}% no-show`}
+                          </option>
+                        ))}
+                      </select>
+
+                      {selectedTutor ? (
+                        <div className="mt-2 rounded border bg-zinc-50 p-2 text-xs text-zinc-700">
+                          <div className="font-medium">{selectedTutor.tutorName}</div>
+                          {selectedTutor.education ? <div>Education: {selectedTutor.education}</div> : null}
+                          {selectedTutor.areaServed ? <div>Area served: {selectedTutor.areaServed}</div> : null}
+                          <div>
+                            Modality: {selectedTutor.offersOnline ? "online" : ""}
+                            {selectedTutor.offersOnline && selectedTutor.offersInPerson ? " + " : ""}
+                            {selectedTutor.offersInPerson ? "in-person" : ""}
+                          </div>
+                          {selectedTutor.bio ? <div className="mt-1">{selectedTutor.bio}</div> : null}
+                        </div>
+                      ) : null}
                     </div>
-                    <select
-                      className="mt-1 w-full rounded border px-2 py-1 text-xs"
-                      value={slot.requestedTutorId ?? ""}
-                      onChange={(e) => setTutorForSelectedSlot(key, e.target.value)}
-                    >
-                      <option value="">No preference</option>
-                      {slot.availableTutors.map((tutor) => (
-                        <option key={tutor.tutorId} value={tutor.tutorId}>
-                          {tutor.tutorName}
-                          {tutor.preferenceRank ? ` · preferred #${tutor.preferenceRank}` : ""}
-                          {` · ${tutor.recentCompletedSessions} recent`}
-                          {` · ${tutor.lifetimeCompletedSessions} completed`}
-                          {` · ${tutor.noShowRatePct}% no-show`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                  );
+                })}
             </div>
           </div>
         ) : null}

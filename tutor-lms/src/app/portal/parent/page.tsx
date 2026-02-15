@@ -82,6 +82,17 @@ export default async function ParentPage() {
     );
   }
 
+  const tutorSubjects = await prisma.tutorCapability.findMany({
+    where: {
+      tenantId: account.tenantId,
+      isActive: true,
+      tutor: { isActive: true },
+    },
+    select: { subject: true },
+    distinct: ["subject"],
+    orderBy: { subject: "asc" },
+  });
+
   const totalBalance = account.invoices.reduce((sum, invoice) => sum + invoice.balanceCents, 0);
   const pendingRequests = account.sessionRequests.filter(
     (request) => request.status === SessionRequestStatus.PENDING_REVIEW,
@@ -117,6 +128,7 @@ export default async function ParentPage() {
           fullName: student.fullName,
           subjects: student.subjects.map((subject) => subject.subject),
         }))}
+        availableSubjects={tutorSubjects.map((row) => row.subject)}
         initialHourBlocks={account.hourBlocks.map((block) => ({
           id: block.id,
           purchasedHours: block.purchasedHours,
