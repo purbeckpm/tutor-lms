@@ -8,6 +8,7 @@ _Learn about the person you're helping. Update this as you go._
 - **Timezone:** America/Los_Angeles
 - **Notes:**
   - Prefers concise, direct communication.
+  - During active build/debug work, prefers heartbeat progress updates every 30 seconds.
 
 ## Context
 

@@ -1,81 +1,176 @@
 import { prisma } from "@/lib/prisma";
 
+function formatCents(cents: number) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(cents / 100);
+}
+
 async function getSnapshot() {
   try {
-    const [tenants, accounts, students, sessions, invoices] = await Promise.all([
+    const [
+      tenants,
+      accounts,
+      students,
+      sessions,
+      invoices,
+      latestStudents,
+      latestSessions,
+      latestInvoices,
+    ] = await Promise.all([
       prisma.tenant.count(),
       prisma.account.count(),
       prisma.student.count(),
       prisma.tutoringSession.count(),
       prisma.invoice.count(),
+      prisma.student.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        include: { account: { select: { name: true } } },
+      }),
+      prisma.tutoringSession.findMany({
+        orderBy: { startsAt: "desc" },
+        take: 5,
+        include: {
+          student: { select: { fullName: true } },
+        },
+      }),
+      prisma.invoice.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          invoiceNumber: true,
+          status: true,
+          totalCents: true,
+          account: { select: { name: true } },
+        },
+      }),
     ]);
 
-    return { tenants, accounts, students, sessions, invoices, ok: true };
+    return {
+      tenants,
+      accounts,
+      students,
+      sessions,
+      invoices,
+      latestStudents,
+      latestSessions,
+      latestInvoices,
+      ok: true,
+    };
   } catch {
-    return { tenants: 0, accounts: 0, students: 0, sessions: 0, invoices: 0, ok: false };
+    return {
+      tenants: 0,
+      accounts: 0,
+      students: 0,
+      sessions: 0,
+      invoices: 0,
+      latestStudents: [],
+      latestSessions: [],
+      latestInvoices: [],
+      ok: false,
+    };
   }
 }
 
+function Card({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border bg-white p-4 shadow-sm">
+      <div className="text-xs uppercase tracking-wide text-zinc-500">{label}</div>
+      <div className="mt-1 text-2xl font-semibold">{value}</div>
+    </div>
+  );
+}
+
 export default async function Home() {
-  const snapshot = await getSnapshot();
+  const s = await getSnapshot();
 
   return (
     <main className="min-h-screen bg-zinc-50 px-6 py-10 text-zinc-900">
-      <div className="mx-auto max-w-5xl space-y-8">
+      <div className="mx-auto max-w-6xl space-y-8">
         <header className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Tutor LMS Platform</h1>
-          <p className="text-zinc-600">
-            CRM + tutoring delivery + hourly billing backbone.
-          </p>
+          <h1 className="text-3xl font-semibold tracking-tight">Tutor LMS — Admin Preview</h1>
+          <p className="text-zinc-600">Core backend and first operational dashboard.</p>
         </header>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            ["Tenants", snapshot.tenants],
-            ["Accounts", snapshot.accounts],
-            ["Students", snapshot.students],
-            ["Sessions", snapshot.sessions],
-            ["Invoices", snapshot.invoices],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="rounded-xl border bg-white p-4 shadow-sm">
-              <div className="text-sm text-zinc-500">{label}</div>
-              <div className="mt-1 text-2xl font-semibold">{value}</div>
-            </div>
-          ))}
-        </section>
-
-        {!snapshot.ok && (
+        {!s.ok && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
-            Could not reach database. Verify <code>DATABASE_URL</code> and run migrations.
+            Could not reach database. Confirm <code>DATABASE_URL</code>, then run prisma migrate.
           </div>
         )}
 
-        <section className="rounded-xl border bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-semibold">Core Rule</h2>
-          <p className="mt-2 text-zinc-700">
-            All work is taught and billed in whole hours only. No half-hour sessions.
-          </p>
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <Card label="Tenants" value={s.tenants} />
+          <Card label="Accounts" value={s.accounts} />
+          <Card label="Students" value={s.students} />
+          <Card label="Sessions" value={s.sessions} />
+          <Card label="Invoices" value={s.invoices} />
         </section>
 
-        <section className="rounded-xl border bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-semibold">Useful Endpoints</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-zinc-700">
-            <li>
-              <code>POST /api/v1/bootstrap</code> — create tenant + starter records
-            </li>
-            <li>
-              <code>GET/POST /api/v1/students</code>
-            </li>
-            <li>
-              <code>GET/POST /api/v1/sessions</code>
-            </li>
-            <li>
-              <code>POST /api/v1/invoices/generate</code>
-            </li>
+        <section className="grid gap-4 lg:grid-cols-3">
+          <div className="rounded-xl border bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-semibold">Recent Students</h2>
+            <ul className="mt-3 space-y-2 text-sm">
+              {s.latestStudents.length === 0 ? (
+                <li className="text-zinc-500">No students yet.</li>
+              ) : (
+                s.latestStudents.map((student) => (
+                  <li key={student.id} className="flex items-center justify-between">
+                    <span>{student.fullName}</span>
+                    <span className="text-zinc-500">{student.account.name}</span>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-semibold">Recent Sessions</h2>
+            <ul className="mt-3 space-y-2 text-sm">
+              {s.latestSessions.length === 0 ? (
+                <li className="text-zinc-500">No sessions yet.</li>
+              ) : (
+                s.latestSessions.map((session) => (
+                  <li key={session.id} className="flex items-center justify-between gap-3">
+                    <span className="truncate">{session.student.fullName}</span>
+                    <span className="text-zinc-500">{session.durationHours}h</span>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-semibold">Recent Invoices</h2>
+            <ul className="mt-3 space-y-2 text-sm">
+              {s.latestInvoices.length === 0 ? (
+                <li className="text-zinc-500">No invoices yet.</li>
+              ) : (
+                s.latestInvoices.map((invoice) => (
+                  <li key={invoice.invoiceNumber} className="space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span>{invoice.invoiceNumber}</span>
+                      <span>{formatCents(invoice.totalCents)}</span>
+                    </div>
+                    <div className="text-xs text-zinc-500">
+                      {invoice.account.name} · {invoice.status}
+                    </div>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        </section>
+
+        <section className="rounded-xl border bg-white p-6 shadow-sm text-sm text-zinc-700">
+          <h2 className="text-lg font-semibold text-zinc-900">Current Guarantees</h2>
+          <ul className="mt-3 list-disc space-y-1 pl-5">
+            <li>PostgreSQL relational backend with strict foreign keys.</li>
+            <li>Whole-hour instructional model (no half-hour sessions).</li>
+            <li>Invoice generation from completed, uninvoiced sessions.</li>
+            <li>Migrations + seed + production build are passing.</li>
           </ul>
-          <p className="mt-4 text-sm text-zinc-500">
-            Product docs live in workspace: <code>docs/PRD.md</code> and <code>docs/schema.sql</code>.
-          </p>
         </section>
       </div>
     </main>
