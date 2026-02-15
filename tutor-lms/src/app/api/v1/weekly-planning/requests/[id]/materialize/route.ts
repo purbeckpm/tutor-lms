@@ -76,7 +76,26 @@ function utcFromLocalDateTime(
   return new Date(guess);
 }
 
-function localDateForWeekday(weekStartDate: Date, weekday: number) {
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function localWeekday(date: Date, timezone: string) {
+  const weekdayShort = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+  }).format(date);
+
+  return WEEKDAY_MAP[weekdayShort] ?? 0;
+}
+
+function localDateForWeekday(weekStartDate: Date, targetWeekday: number, timezone: string) {
   const startNoon = new Date(
     Date.UTC(
       weekStartDate.getUTCFullYear(),
@@ -87,7 +106,11 @@ function localDateForWeekday(weekStartDate: Date, weekday: number) {
       0,
     ),
   );
-  const day = addDays(startNoon, weekday);
+
+  const weekStartWeekday = localWeekday(startNoon, timezone);
+  const offsetDays = (targetWeekday - weekStartWeekday + 7) % 7;
+  const day = addDays(startNoon, offsetDays);
+
   return {
     year: day.getUTCFullYear(),
     month: day.getUTCMonth() + 1,
@@ -155,7 +178,7 @@ export async function POST(
           continue;
         }
 
-        const localDate = localDateForWeekday(weekly.weekStartDate, slot.weekday);
+        const localDate = localDateForWeekday(weekly.weekStartDate, slot.weekday, tenant.timezone);
         const { h, m } = minuteToTime(slot.startMinute);
 
         const preferredStartAt = utcFromLocalDateTime(

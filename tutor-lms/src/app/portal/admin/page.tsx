@@ -1,5 +1,6 @@
 import { SessionModality, SessionRequestStatus } from "@prisma/client";
 
+import AdminSessionRequestReview from "@/components/admin-session-request-review";
 import AdminWeeklyPlanningQueue from "@/components/admin-weekly-planning-queue";
 import { prisma } from "@/lib/prisma";
 
@@ -42,7 +43,7 @@ export default async function AdminPage() {
     );
   }
 
-  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount, weeklyPlanning, tutors] =
+  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount, weeklyPlanning, pendingReviewRequests, tutors] =
     await Promise.all([
       prisma.student.findFirst({
         where: { tenantId: tenant.id },
@@ -99,6 +100,20 @@ export default async function AdminPage() {
         },
         orderBy: [{ weekStartDate: "desc" }, { createdAt: "desc" }],
         take: 12,
+      }),
+      prisma.sessionRequest.findMany({
+        where: {
+          tenantId: tenant.id,
+          status: SessionRequestStatus.PENDING_REVIEW,
+        },
+        include: {
+          student: { select: { fullName: true } },
+          requestedForTutor: {
+            include: { user: { select: { firstName: true, lastName: true } } },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+        take: 30,
       }),
       prisma.tutor.findMany({
         where: { tenantId: tenant.id, isActive: true },
@@ -207,6 +222,26 @@ export default async function AdminPage() {
           slotCount: item.slots.length,
           notes: item.notes,
           slots: item.slots,
+        }))}
+        tutorOptions={tutors.map((tutor) => ({
+          id: tutor.id,
+          name: `${tutor.user.firstName} ${tutor.user.lastName}`,
+        }))}
+      />
+
+      <AdminSessionRequestReview
+        tenantId={tenant.id}
+        items={pendingReviewRequests.map((request) => ({
+          id: request.id,
+          studentName: request.student.fullName,
+          subject: request.subject,
+          modality: request.modality,
+          durationHours: request.durationHours,
+          preferredStartAt: request.preferredStartAt?.toISOString() ?? null,
+          requestedTutorName: request.requestedForTutor
+            ? `${request.requestedForTutor.user.firstName} ${request.requestedForTutor.user.lastName}`
+            : null,
+          status: request.status,
         }))}
         tutorOptions={tutors.map((tutor) => ({
           id: tutor.id,

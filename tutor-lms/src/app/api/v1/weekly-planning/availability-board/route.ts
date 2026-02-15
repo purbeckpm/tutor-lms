@@ -51,6 +51,15 @@ function subjectMatches(constraint: string | null | undefined, subject: string) 
   return constraint === subject;
 }
 
+type TutorStats = {
+  tutorId: string;
+  tutorName: string;
+  preferenceRank: number | null;
+  recentCompletedSessions: number;
+  lifetimeCompletedSessions: number;
+  noShowRatePct: number;
+};
+
 export async function POST(req: Request) {
   try {
     const body = schema.parse(await req.json());
@@ -62,14 +71,16 @@ export async function POST(req: Request) {
       );
     }
 
-    const weekStart = new Date(Date.UTC(
-      body.weekStartDate.getUTCFullYear(),
-      body.weekStartDate.getUTCMonth(),
-      body.weekStartDate.getUTCDate(),
-      0,
-      0,
-      0,
-    ));
+    const weekStart = new Date(
+      Date.UTC(
+        body.weekStartDate.getUTCFullYear(),
+        body.weekStartDate.getUTCMonth(),
+        body.weekStartDate.getUTCDate(),
+        0,
+        0,
+        0,
+      ),
+    );
     const weekEndInclusive = addDays(weekStart, 6);
 
     const tenant = await prisma.tenant.findUnique({
@@ -88,6 +99,10 @@ export async function POST(req: Request) {
           where: { subject: body.subject },
           take: 1,
         },
+        preferredTutors: {
+          where: { subject: { in: ["ANY", body.subject] } },
+          select: { tutorId: true, rank: true },
+        },
       },
     });
 
@@ -96,6 +111,7 @@ export async function POST(req: Request) {
     }
 
     const targetLevel = student.subjects[0]?.targetLevel ?? undefined;
+    const preferenceByTutorId = new Map(student.preferredTutors.map((row) => [row.tutorId, row.rank]));
 
     const capabilities = await prisma.tutorCapability.findMany({
       where: {
@@ -115,6 +131,7 @@ export async function POST(req: Request) {
     let tutorIds = capabilities
       .filter((cap) => levelMatches(targetLevel, cap.minGradeLevel, cap.maxGradeLevel))
       .map((cap) => cap.tutorId);
+
     const eligibleTutorCount = tutorIds.length;
 
     const weekStartForLookup = new Date(
@@ -127,6 +144,7 @@ export async function POST(req: Request) {
         0,
       ),
     );
+
     const weekStartDate = new Date(`${localDateKey(weekStartForLookup, tenant.timezone)}T00:00:00Z`);
 
     const submittedTutorPlans = tutorIds.length
@@ -144,7 +162,19 @@ export async function POST(req: Request) {
     const submittedTutorIds = new Set(submittedTutorPlans.map((row) => row.tutorId));
     tutorIds = tutorIds.filter((id) => submittedTutorIds.has(id));
 
-    const [weeklyWindows, exceptions, studentSessionRequests, studentSessions] = await Promise.all([
+    const recentCutoff = addDays(new Date(), -90);
+
+    const [
+      weeklyWindows,
+      exceptions,
+      studentSessionRequests,
+      studentSessions,
+      tutorSessions,
+      tutorProfiles,
+      completedAgg,
+      noShowAgg,
+      recentCompletedAgg,
+    ] = await Promise.all([
       tutorIds.length
         ? prisma.tutorWeeklyAvailability.findMany({
             where: {
@@ -215,7 +245,91 @@ export async function POST(req: Request) {
           status: true,
         },
       }),
+      tutorIds.length
+        ? prisma.tutoringSession.findMany({
+            where: {
+              tenantId: body.tenantId,
+              tutorId: { in: tutorIds },
+              status: { in: [SessionStatus.PLANNED, SessionStatus.COMPLETED] },
+              startsAt: {
+                gte: addDays(weekStart, -1),
+                lte: addDays(weekEndInclusive, 2),
+              },
+            },
+            select: {
+              tutorId: true,
+              startsAt: true,
+              durationHours: true,
+            },
+          })
+        : Promise.resolve([]),
+      tutorIds.length
+        ? prisma.tutor.findMany({
+            where: { id: { in: tutorIds } },
+            include: { user: { select: { firstName: true, lastName: true } } },
+          })
+        : Promise.resolve([]),
+      tutorIds.length
+        ? prisma.tutoringSession.groupBy({
+            by: ["tutorId"],
+            where: {
+              tenantId: body.tenantId,
+              tutorId: { in: tutorIds },
+              status: SessionStatus.COMPLETED,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      tutorIds.length
+        ? prisma.tutoringSession.groupBy({
+            by: ["tutorId"],
+            where: {
+              tenantId: body.tenantId,
+              tutorId: { in: tutorIds },
+              status: SessionStatus.NO_SHOW,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      tutorIds.length
+        ? prisma.tutoringSession.groupBy({
+            by: ["tutorId"],
+            where: {
+              tenantId: body.tenantId,
+              tutorId: { in: tutorIds },
+              status: SessionStatus.COMPLETED,
+              startsAt: { gte: recentCutoff },
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const tutorNameById = new Map(
+      tutorProfiles.map((tutor) => [tutor.id, `${tutor.user.firstName} ${tutor.user.lastName}`]),
+    );
+    const completedByTutorId = new Map(completedAgg.map((row) => [row.tutorId, row._count._all]));
+    const noShowByTutorId = new Map(noShowAgg.map((row) => [row.tutorId, row._count._all]));
+    const recentCompletedByTutorId = new Map(
+      recentCompletedAgg.map((row) => [row.tutorId, row._count._all]),
+    );
+
+    const tutorStatsById = new Map<string, TutorStats>();
+    for (const tutorId of tutorIds) {
+      const lifetimeCompletedSessions = completedByTutorId.get(tutorId) ?? 0;
+      const noShowCount = noShowByTutorId.get(tutorId) ?? 0;
+      const totalTracked = lifetimeCompletedSessions + noShowCount;
+      const noShowRatePct = totalTracked > 0 ? Math.round((noShowCount / totalTracked) * 100) : 0;
+
+      tutorStatsById.set(tutorId, {
+        tutorId,
+        tutorName: tutorNameById.get(tutorId) ?? "Unknown tutor",
+        preferenceRank: preferenceByTutorId.get(tutorId) ?? null,
+        recentCompletedSessions: recentCompletedByTutorId.get(tutorId) ?? 0,
+        lifetimeCompletedSessions,
+        noShowRatePct,
+      });
+    }
 
     const weeklyByTutor = new Map<string, typeof weeklyWindows>();
     for (const window of weeklyWindows) {
@@ -236,7 +350,9 @@ export async function POST(req: Request) {
       const date = addDays(weekStart, index);
       return {
         index,
-        weekday: (new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12)).getUTCDay()),
+        weekday: new Date(
+          Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12),
+        ).getUTCDay(),
         dateKey: utcDateKey(date),
       };
     });
@@ -260,16 +376,27 @@ export async function POST(req: Request) {
       confirmedByKey.set(`${dateKey}-${startMinute}`, session.status);
     }
 
-    const hours = Array.from({ length: body.endHour - body.startHour }).map(
-      (_, i) => body.startHour + i,
-    );
+    const tutorSessionsByTutorDate = new Map<string, Array<{ startMinute: number; endMinute: number }>>();
+    for (const session of tutorSessions) {
+      const dateKey = localDateKey(session.startsAt, tenant.timezone);
+      if (!weekDateSet.has(dateKey)) continue;
+
+      const startMinute = localMinuteOfDay(session.startsAt, tenant.timezone);
+      const endMinute = startMinute + session.durationHours * 60;
+      const key = `${session.tutorId}-${dateKey}`;
+      const existing = tutorSessionsByTutorDate.get(key) ?? [];
+      existing.push({ startMinute, endMinute });
+      tutorSessionsByTutorDate.set(key, existing);
+    }
+
+    const hours = Array.from({ length: body.endHour - body.startHour }).map((_, i) => body.startHour + i);
 
     const days = weekDates.map((day) => {
       const slots = hours.map((hour) => {
         const startMinute = hour * 60;
         const endMinute = startMinute + body.durationHours * 60;
 
-        let availableTutorCount = 0;
+        const availableTutorIds: string[] = [];
 
         for (const tutorId of tutorIds) {
           const windows = weeklyByTutor.get(tutorId) ?? [];
@@ -282,8 +409,7 @@ export async function POST(req: Request) {
               levelMatches(targetLevel, window.minGradeLevel, window.maxGradeLevel),
           );
 
-          const tutorExceptions =
-            exceptionsByTutorDate.get(`${tutorId}-${day.dateKey}`) ?? [];
+          const tutorExceptions = exceptionsByTutorDate.get(`${tutorId}-${day.dateKey}`) ?? [];
 
           for (const exception of tutorExceptions) {
             const exceptionStart = exception.startMinute ?? 0;
@@ -292,11 +418,7 @@ export async function POST(req: Request) {
 
             const modalityOk = !exception.modality || exception.modality === body.modality;
             const subjectOk = subjectMatches(exception.subject, body.subject);
-            const levelOk = levelMatches(
-              targetLevel,
-              exception.minGradeLevel,
-              exception.maxGradeLevel,
-            );
+            const levelOk = levelMatches(targetLevel, exception.minGradeLevel, exception.maxGradeLevel);
 
             if (!modalityOk || !subjectOk || !levelOk) continue;
 
@@ -305,9 +427,30 @@ export async function POST(req: Request) {
           }
 
           if (available) {
-            availableTutorCount += 1;
+            const conflictingSessions = tutorSessionsByTutorDate.get(`${tutorId}-${day.dateKey}`) ?? [];
+            const hasConflict = conflictingSessions.some((session) =>
+              overlaps(startMinute, endMinute, session.startMinute, session.endMinute),
+            );
+            if (!hasConflict) availableTutorIds.push(tutorId);
           }
         }
+
+        const availableTutors = availableTutorIds
+          .map((tutorId) => tutorStatsById.get(tutorId))
+          .filter((row): row is TutorStats => Boolean(row))
+          .sort((a, b) => {
+            const aRank = a.preferenceRank ?? 999;
+            const bRank = b.preferenceRank ?? 999;
+            if (aRank !== bRank) return aRank - bRank;
+            if (a.recentCompletedSessions !== b.recentCompletedSessions) {
+              return b.recentCompletedSessions - a.recentCompletedSessions;
+            }
+            if (a.noShowRatePct !== b.noShowRatePct) return a.noShowRatePct - b.noShowRatePct;
+            if (a.lifetimeCompletedSessions !== b.lifetimeCompletedSessions) {
+              return b.lifetimeCompletedSessions - a.lifetimeCompletedSessions;
+            }
+            return a.tutorName.localeCompare(b.tutorName);
+          });
 
         const key = `${day.dateKey}-${startMinute}`;
         const confirmed = confirmedByKey.get(key);
@@ -317,7 +460,7 @@ export async function POST(req: Request) {
           ? "CONFIRMED"
           : requested
             ? "REQUESTED"
-            : availableTutorCount > 0
+            : availableTutors.length > 0
               ? "OPEN"
               : "UNAVAILABLE";
 
@@ -325,7 +468,8 @@ export async function POST(req: Request) {
           startMinute,
           durationHours: body.durationHours,
           status,
-          availableTutorCount,
+          availableTutorCount: availableTutors.length,
+          availableTutors,
           requestedStatus: requested ?? null,
           confirmedStatus: confirmed ?? null,
         };

@@ -17,11 +17,21 @@ type HourBlockItem = {
   status: string;
 };
 
+type BoardTutorStat = {
+  tutorId: string;
+  tutorName: string;
+  preferenceRank: number | null;
+  recentCompletedSessions: number;
+  lifetimeCompletedSessions: number;
+  noShowRatePct: number;
+};
+
 type BoardSlot = {
   startMinute: number;
   durationHours: number;
   status: "OPEN" | "REQUESTED" | "CONFIRMED" | "UNAVAILABLE";
   availableTutorCount: number;
+  availableTutors: BoardTutorStat[];
   requestedStatus: string | null;
   confirmedStatus: string | null;
 };
@@ -39,6 +49,14 @@ type AvailabilityBoard = {
   eligibleTutorCount: number;
   submittedTutorCount: number;
   days: BoardDay[];
+};
+
+type SelectedSlot = {
+  date: string;
+  weekday: number;
+  startMinute: number;
+  requestedTutorId: string | null;
+  availableTutors: BoardTutorStat[];
 };
 
 const MODALITIES = ["ONLINE", "IN_PERSON"] as const;
@@ -114,7 +132,7 @@ export default function ParentPlanningManager({
 
   const [board, setBoard] = useState<AvailabilityBoard | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
-  const [selectedSlots, setSelectedSlots] = useState<Record<string, { weekday: number; startMinute: number }>>({});
+  const [selectedSlots, setSelectedSlots] = useState<Record<string, SelectedSlot>>({});
 
   const selectedStudent = useMemo(
     () => students.find((student) => student.id === requestForm.studentId),
@@ -209,9 +227,30 @@ export default function ParentPlanningManager({
       if (next[key]) {
         delete next[key];
       } else {
-        next[key] = { weekday: day.weekday, startMinute: slot.startMinute };
+        next[key] = {
+          date: day.date,
+          weekday: day.weekday,
+          startMinute: slot.startMinute,
+          requestedTutorId: slot.availableTutors.length === 1 ? slot.availableTutors[0].tutorId : null,
+          availableTutors: slot.availableTutors,
+        };
       }
       return next;
+    });
+  }
+
+  function setTutorForSelectedSlot(key: string, tutorId: string) {
+    setSelectedSlots((prev) => {
+      const current = prev[key];
+      if (!current) return prev;
+
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          requestedTutorId: tutorId || null,
+        },
+      };
     });
   }
 
@@ -221,6 +260,15 @@ export default function ParentPlanningManager({
     const slots = Object.values(selectedSlots);
     if (slots.length === 0) {
       setBoardError("Select one or more open slots first.");
+      return;
+    }
+
+    const missingTutorChoice = slots.find(
+      (slot) => slot.availableTutors.length > 1 && !slot.requestedTutorId,
+    );
+
+    if (missingTutorChoice) {
+      setBoardError("Choose a tutor for each selected slot that has multiple tutors available.");
       return;
     }
 
@@ -244,6 +292,7 @@ export default function ParentPlanningManager({
             subject: requestForm.subject,
             modality: requestForm.modality,
             flexibility: "PREFERRED_HOUR",
+            requestedTutorId: slot.requestedTutorId || undefined,
           })),
         }),
       });
@@ -273,6 +322,9 @@ export default function ParentPlanningManager({
     .sort((a, b) => (a.weekday - b.weekday) || (a.startMinute - b.startMinute))
     .map((slot) => `${weekdayLabel(slot.weekday)} ${hourLabel(Math.floor(slot.startMinute / 60))}`)
     .join(", ");
+  const selectedNeedTutorChoice = Object.values(selectedSlots).filter(
+    (slot) => slot.availableTutors.length > 1 && !slot.requestedTutorId,
+  ).length;
 
   function clearSelectedSlots() {
     setSelectedSlots({});
@@ -281,12 +333,18 @@ export default function ParentPlanningManager({
   function selectAllOpenSlots() {
     if (!board) return;
 
-    const next: Record<string, { weekday: number; startMinute: number }> = {};
+    const next: Record<string, SelectedSlot> = {};
     for (const day of board.days) {
       for (const slot of day.slots) {
         if (slot.status !== "OPEN") continue;
         const key = `${day.date}-${slot.startMinute}`;
-        next[key] = { weekday: day.weekday, startMinute: slot.startMinute };
+        next[key] = {
+          date: day.date,
+          weekday: day.weekday,
+          startMinute: slot.startMinute,
+          requestedTutorId: slot.availableTutors.length === 1 ? slot.availableTutors[0].tutorId : null,
+          availableTutors: slot.availableTutors,
+        };
       }
     }
 
@@ -510,7 +568,7 @@ export default function ParentPlanningManager({
           <button
             type="button"
             className="rounded border px-3 py-1.5"
-            disabled={busy || selectedCount === 0}
+            disabled={busy || selectedCount === 0 || selectedNeedTutorChoice > 0}
             onClick={() => void submitWeeklyRequest()}
           >
             {busy ? "Submitting..." : `Submit selected slots (${selectedCount})`}
@@ -518,8 +576,45 @@ export default function ParentPlanningManager({
         </div>
 
         {selectedCount > 0 ? (
-          <div className="text-xs text-zinc-600">
-            Selected: {selectedSummary}
+          <div className="space-y-2">
+            <div className="text-xs text-zinc-600">Selected: {selectedSummary}</div>
+            {selectedNeedTutorChoice > 0 ? (
+              <div className="text-xs text-amber-700">
+                {selectedNeedTutorChoice} selected slot(s) need a tutor choice.
+              </div>
+            ) : null}
+            <div className="space-y-2 rounded border p-2">
+              <div className="text-xs font-medium">Tutor choice per selected slot</div>
+              {Object.entries(selectedSlots)
+                .sort((a, b) => {
+                  const slotA = a[1];
+                  const slotB = b[1];
+                  return (slotA.weekday - slotB.weekday) || (slotA.startMinute - slotB.startMinute);
+                })
+                .map(([key, slot]) => (
+                  <div key={key} className="rounded border p-2">
+                    <div className="text-xs text-zinc-700">
+                      {weekdayLabel(slot.weekday)} {hourLabel(Math.floor(slot.startMinute / 60))}
+                    </div>
+                    <select
+                      className="mt-1 w-full rounded border px-2 py-1 text-xs"
+                      value={slot.requestedTutorId ?? ""}
+                      onChange={(e) => setTutorForSelectedSlot(key, e.target.value)}
+                    >
+                      <option value="">No preference</option>
+                      {slot.availableTutors.map((tutor) => (
+                        <option key={tutor.tutorId} value={tutor.tutorId}>
+                          {tutor.tutorName}
+                          {tutor.preferenceRank ? ` · preferred #${tutor.preferenceRank}` : ""}
+                          {` · ${tutor.recentCompletedSessions} recent`}
+                          {` · ${tutor.lifetimeCompletedSessions} completed`}
+                          {` · ${tutor.noShowRatePct}% no-show`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+            </div>
           </div>
         ) : null}
 
@@ -586,7 +681,10 @@ export default function ParentPlanningManager({
                               onClick={() => toggleSlot(day, slot)}
                               title={
                                 slot.status === "OPEN"
-                                  ? `${slot.availableTutorCount} tutor(s) likely available`
+                                  ? `${slot.availableTutorCount} tutor(s): ${slot.availableTutors
+                                      .slice(0, 3)
+                                      .map((tutor) => tutor.tutorName)
+                                      .join(", ")}`
                                   : slot.status === "REQUESTED"
                                     ? `Already requested: ${slot.requestedStatus ?? "pending"}`
                                     : slot.status === "CONFIRMED"
