@@ -1,5 +1,6 @@
 import { SessionRequestStatus } from "@prisma/client";
 
+import ParentPlanningManager from "@/components/parent-planning-manager";
 import { prisma } from "@/lib/prisma";
 
 function formatCents(cents: number) {
@@ -34,6 +35,21 @@ export default async function ParentPage() {
       },
       payments: {
         orderBy: { receivedAt: "desc" },
+        take: 8,
+      },
+      hourBlocks: {
+        orderBy: { purchasedAt: "desc" },
+        take: 8,
+      },
+      weeklyPlanningRequests: {
+        include: {
+          student: { select: { fullName: true } },
+          slots: {
+            orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+            take: 8,
+          },
+        },
+        orderBy: [{ weekStartDate: "desc" }, { createdAt: "desc" }],
         take: 8,
       },
       sessionRequests: {
@@ -91,6 +107,38 @@ export default async function ParentPage() {
           <div className="text-xs uppercase tracking-wide text-zinc-500">Students</div>
           <div className="mt-1 text-2xl font-semibold">{account.students.length}</div>
         </div>
+      </div>
+
+      <ParentPlanningManager
+        tenantId={account.tenantId}
+        accountId={account.id}
+        students={account.students.map((student) => ({
+          id: student.id,
+          fullName: student.fullName,
+        }))}
+        initialHourBlocks={account.hourBlocks.map((block) => ({
+          id: block.id,
+          purchasedHours: block.purchasedHours,
+          consumedHours: block.consumedHours,
+          hourlyRateCents: block.hourlyRateCents,
+          status: block.status,
+        }))}
+      />
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Weekly planning requests</div>
+        {account.weeklyPlanningRequests.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No week-ahead requests yet.</div>
+        ) : (
+          <ul className="mt-3 space-y-1 text-zinc-700">
+            {account.weeklyPlanningRequests.map((request) => (
+              <li key={request.id}>
+                {request.student.fullName} · week {new Date(request.weekStartDate).toLocaleDateString()} ·
+                {` ${request.totalRequestedHours}h · ${request.status}`}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="rounded-lg border p-4 text-sm">

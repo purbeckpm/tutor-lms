@@ -1,5 +1,6 @@
-import { SessionRequestStatus } from "@prisma/client";
+import { RoleType, SessionRequestStatus } from "@prisma/client";
 
+import OwnerTimezoneSettings from "@/components/owner-timezone-settings";
 import { prisma } from "@/lib/prisma";
 
 function formatCents(cents: number) {
@@ -10,8 +11,16 @@ function formatCents(cents: number) {
 }
 
 export default async function OwnerPage() {
-  const [tenantCount, accountCount, invoiceAgg, paymentAgg, taxConfigs, requestAgg, availabilityCount] =
-    await Promise.all([
+  const [
+    tenantCount,
+    accountCount,
+    invoiceAgg,
+    paymentAgg,
+    taxConfigs,
+    requestAgg,
+    availabilityCount,
+    ownerForSettings,
+  ] = await Promise.all([
       prisma.tenant.count(),
       prisma.account.count(),
       prisma.invoice.aggregate({
@@ -35,6 +44,17 @@ export default async function OwnerPage() {
         _count: { _all: true },
       }),
       prisma.tutorWeeklyAvailability.count({ where: { isActive: true } }),
+      prisma.userRole.findFirst({
+        where: {
+          role: RoleType.OWNER,
+          user: { status: "ACTIVE" },
+        },
+        include: {
+          user: { select: { id: true, timezone: true } },
+          tenant: { select: { id: true, timezone: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
     ]);
 
   const invoicedTotal = invoiceAgg._sum.totalCents ?? 0;
@@ -51,6 +71,14 @@ export default async function OwnerPage() {
         <h1 className="text-2xl font-semibold">Owner Workspace</h1>
         <p className="mt-2 text-sm text-zinc-600">Cross-company financial and scheduling posture.</p>
       </div>
+
+      {ownerForSettings ? (
+        <OwnerTimezoneSettings
+          tenantId={ownerForSettings.tenant.id}
+          userId={ownerForSettings.user.id}
+          initialTimezone={ownerForSettings.user.timezone ?? ownerForSettings.tenant.timezone}
+        />
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <div className="rounded-lg border p-4">

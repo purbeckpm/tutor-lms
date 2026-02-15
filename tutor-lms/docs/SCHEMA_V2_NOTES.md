@@ -68,3 +68,40 @@ Migration:
   - `/api/v1/scheduling/requests`
   - `/api/v1/scheduling/requests/:id/review`
   - `/api/v1/scheduling/slot-candidates` (availability-aware)
+
+## Scheduling + billing extension (prepaid hour bank + week-ahead demand)
+
+### New enums
+- `HourBlockStatus`
+- `HourBlockUsageKind`
+- `WeeklyPlanningRequestStatus`
+- `WeeklyPlanningRequestSource`
+- `WeeklyPlanningSlotFlexibility`
+
+### New tables
+- `hour_blocks`
+  - Prepaid package purchases per account
+  - Stores purchased/consumed hours and outcome fees
+- `hour_block_usages`
+  - Ledger of purchase/usage/missed/adjustment events
+- `weekly_planning_requests`
+  - Parent/admin week-ahead demand submission for a student
+- `weekly_planning_request_slots`
+  - Per-hour/slot demand rows linked to weekly planning requests
+
+### Existing table enhancements
+- `users`
+  - Added optional `timezone` (owner settings)
+- `session_requests`
+  - Added optional one-to-one link to `weekly_planning_request_slots`
+
+Migration:
+- `20260215103830_weekly_planning_hour_blocks_v1`
+- Manual constraints: `prisma/manual/20260215103830_constraints.sql`
+
+### New APIs
+- `/api/v1/hour-blocks`
+- `/api/v1/hour-blocks/usage`
+- `/api/v1/weekly-planning/requests`
+- `/api/v1/weekly-planning/requests/:id/materialize`
+- `/api/v1/settings/owner-timezone`

@@ -106,6 +106,8 @@ Updates invoice balances/statuses in the same transaction.
   - `GET /api/v1/scheduling/availability/exceptions?tenantId=<uuid>&tutorId=<optional>&from=<optional>&to=<optional>`
   - `POST /api/v1/scheduling/availability/exceptions`
   - `DELETE /api/v1/scheduling/availability/exceptions`
+- Tutor week-ahead preview (copy from weekly template):
+  - `GET /api/v1/scheduling/weeks/preview?tenantId=<uuid>&tutorId=<uuid>&weekStart=<YYYY-MM-DD>`
 - Parent/admin scheduling requests:
   - `GET /api/v1/scheduling/requests?tenantId=<uuid>&status=<optional>&studentId=<optional>`
   - `POST /api/v1/scheduling/requests`
@@ -115,6 +117,25 @@ Updates invoice balances/statuses in the same transaction.
 
 Review model is request-first (not instant-book): parent submits request, tutor/admin/owner confirms.
 Matching uses subject + level + modality + preferred tutor weighting with conflict checks.
+
+### Prepaid hour bank + weekly planning
+- Hour blocks (prepaid packages):
+  - `GET /api/v1/hour-blocks?tenantId=<uuid>&accountId=<optional>`
+  - `POST /api/v1/hour-blocks`
+- Hour block usage events (taught/missed/adjustments):
+  - `POST /api/v1/hour-blocks/usage`
+- Weekly planning requests (week-ahead demand entry):
+  - `GET /api/v1/weekly-planning/requests?tenantId=<uuid>&accountId=<optional>&status=<optional>`
+  - `POST /api/v1/weekly-planning/requests`
+  - `POST /api/v1/weekly-planning/requests/:id/materialize` (fan out to scheduling request queue)
+
+Policy currently encoded:
+- Excused missed hour (`MISSED_EXCUSED`) does **not** consume prepaid hours.
+- Unexcused missed hour defaults to hour consumption + configurable fee per hour block.
+
+### Owner scheduling timezone setting
+- `GET /api/v1/settings/owner-timezone?tenantId=<uuid>`
+- `PATCH /api/v1/settings/owner-timezone`
 
 ### Reporting
 - `GET /api/v1/reports/overview?tenantId=<uuid>`

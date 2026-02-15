@@ -7,6 +7,8 @@ import {
   SessionModality,
   SessionRequestSource,
   SessionStatus,
+  WeeklyPlanningRequestSource,
+  WeeklyPlanningSlotFlexibility,
 } from "@prisma/client";
 
 const prisma = new PrismaClient();
@@ -58,6 +60,7 @@ async function main() {
         passwordHash: adminHash,
         firstName: "Demo",
         lastName: "Admin",
+        timezone: "America/Los_Angeles",
         status: "ACTIVE",
       },
     });
@@ -278,6 +281,83 @@ async function main() {
         modality: SessionModality.ONLINE,
         status: "ACTIVE",
         startDate: now,
+      },
+    });
+
+    const hourBlock = await tx.hourBlock.create({
+      data: {
+        tenantId: tenant.id,
+        accountId: account.id,
+        agreementId: agreement.id,
+        createdByUserId: admin.id,
+        label: "80h Package",
+        purchasedHours: 80,
+        consumedHours: 0,
+        hourlyRateCents: 5000,
+        missedExcusedFeeCents: 0,
+        missedUnexcusedFeeCents: 2500,
+        status: "ACTIVE",
+        notes: "Prepaid package",
+      },
+    });
+
+    await tx.hourBlockUsage.create({
+      data: {
+        tenantId: tenant.id,
+        accountId: account.id,
+        hourBlockId: hourBlock.id,
+        kind: "PURCHASE",
+        hoursDelta: 80,
+        rateCents: 5000,
+        feeCents: 0,
+        createdByUserId: admin.id,
+        notes: "Initial package",
+      },
+    });
+
+    const nextMonday = new Date(now);
+    const day = nextMonday.getUTCDay();
+    const daysUntilMonday = (8 - day) % 7 || 7;
+    nextMonday.setUTCDate(nextMonday.getUTCDate() + daysUntilMonday);
+    nextMonday.setUTCHours(0, 0, 0, 0);
+
+    await tx.weeklyPlanningRequest.create({
+      data: {
+        tenantId: tenant.id,
+        accountId: account.id,
+        studentId: student.id,
+        requestedByUserId: parent.id,
+        preferredTutorId: tutor.id,
+        weekStartDate: nextMonday,
+        source: WeeklyPlanningRequestSource.PARENT,
+        totalRequestedHours: 2,
+        notes: "Prefer after school",
+        slots: {
+          create: [
+            {
+              tenantId: tenant.id,
+              weekday: 1,
+              startMinute: 16 * 60,
+              durationHours: 1,
+              subject: "Math",
+              targetLevel: 8,
+              modality: SessionModality.ONLINE,
+              flexibility: WeeklyPlanningSlotFlexibility.PREFERRED_HOUR,
+              requestedTutorId: tutor.id,
+            },
+            {
+              tenantId: tenant.id,
+              weekday: 3,
+              startMinute: 16 * 60,
+              durationHours: 1,
+              subject: "Science",
+              targetLevel: 8,
+              modality: SessionModality.ONLINE,
+              flexibility: WeeklyPlanningSlotFlexibility.PREFERRED_HOUR,
+              requestedTutorId: tutor.id,
+            },
+          ],
+        },
       },
     });
 

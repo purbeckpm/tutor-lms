@@ -95,6 +95,42 @@ enum SessionRequestSource {
   OWNER
 }
 
+enum HourBlockStatus {
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELED
+}
+
+enum HourBlockUsageKind {
+  PURCHASE
+  TAUGHT_HOUR
+  MISSED_EXCUSED
+  MISSED_UNEXCUSED
+  MANUAL_CREDIT
+  MANUAL_DEBIT
+}
+
+enum WeeklyPlanningRequestStatus {
+  SUBMITTED
+  IN_REVIEW
+  SCHEDULED
+  PARTIALLY_SCHEDULED
+  CANCELED
+}
+
+enum WeeklyPlanningRequestSource {
+  PARENT
+  ADMIN
+  OWNER
+}
+
+enum WeeklyPlanningSlotFlexibility {
+  EXACT_HOUR
+  PREFERRED_HOUR
+  FLEXIBLE_DAY
+}
+
 enum InvoiceStatus {
   DRAFT
   ISSUED
@@ -153,6 +189,10 @@ model Tenant {
   weeklyAvailabilities   TutorWeeklyAvailability[]
   availabilityExceptions TutorAvailabilityException[]
   sessionRequests        SessionRequest[]
+  hourBlocks             HourBlock[]
+  hourBlockUsages        HourBlockUsage[]
+  weeklyPlanningRequests WeeklyPlanningRequest[]
+  weeklyPlanningSlots    WeeklyPlanningRequestSlot[]
   invoices               Invoice[]
   invoiceLines           InvoiceLine[]
   payments               Payment[]
@@ -169,24 +209,28 @@ model User {
   passwordHash String     @map("password_hash")
   firstName    String     @map("first_name")
   lastName     String     @map("last_name")
+  timezone     String?
   status       UserStatus @default(INVITED)
   lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant                  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                  Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   userRoles               UserRole[]
   accountMemberships      AccountUser[]
-  ownedLeads              Lead[]             @relation("LeadOwner")
-  ownedOpportunities      Opportunity[]      @relation("OpportunityOwner")
+  ownedLeads              Lead[]                  @relation("LeadOwner")
+  ownedOpportunities      Opportunity[]           @relation("OpportunityOwner")
   tutorProfile            Tutor?
-  guardianLinks           StudentGuardian[]  @relation("GuardianUser")
-  agreementsCreated       ServiceAgreement[] @relation("AgreementCreatedBy")
-  sessionsCreated         TutoringSession[]  @relation("SessionCreatedBy")
-  sessionRequestsCreated  SessionRequest[]   @relation("SessionRequestCreatedBy")
-  sessionRequestsResolved SessionRequest[]   @relation("SessionRequestResolvedBy")
-  invoicesCreated         Invoice[]          @relation("InvoiceCreatedBy")
-  paymentsCreated         Payment[]          @relation("PaymentCreatedBy")
+  guardianLinks           StudentGuardian[]       @relation("GuardianUser")
+  agreementsCreated       ServiceAgreement[]      @relation("AgreementCreatedBy")
+  sessionsCreated         TutoringSession[]       @relation("SessionCreatedBy")
+  sessionRequestsCreated  SessionRequest[]        @relation("SessionRequestCreatedBy")
+  sessionRequestsResolved SessionRequest[]        @relation("SessionRequestResolvedBy")
+  weeklyRequestsCreated   WeeklyPlanningRequest[] @relation("WeeklyRequestCreatedBy")
+  hourBlocksCreated       HourBlock[]             @relation("HourBlockCreatedBy")
+  hourBlockUsagesCreated  HourBlockUsage[]        @relation("HourBlockUsageCreatedBy")
+  invoicesCreated         Invoice[]               @relation("InvoiceCreatedBy")
+  paymentsCreated         Payment[]               @relation("PaymentCreatedBy")
 
   @@unique([tenantId, email])
   @@map("users")
@@ -219,15 +263,18 @@ model Account {
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  users           AccountUser[]
-  leads           Lead[]             @relation("LeadConvertedAccount")
-  opportunities   Opportunity[]
-  students        Student[]
-  agreements      ServiceAgreement[]
-  sessionRequests SessionRequest[]
-  invoices        Invoice[]
-  payments        Payment[]
+  tenant                 Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users                  AccountUser[]
+  leads                  Lead[]                  @relation("LeadConvertedAccount")
+  opportunities          Opportunity[]
+  students               Student[]
+  agreements             ServiceAgreement[]
+  sessionRequests        SessionRequest[]
+  hourBlocks             HourBlock[]
+  hourBlockUsages        HourBlockUsage[]
+  weeklyPlanningRequests WeeklyPlanningRequest[]
+  invoices               Invoice[]
+  payments               Payment[]
 
   @@unique([tenantId, accountCode])
   @@index([tenantId, status])
@@ -340,6 +387,8 @@ model Tutor {
   availabilityExceptions   TutorAvailabilityException[]
   requestedSessionRequests SessionRequest[]             @relation("SessionRequestRequestedTutor")
   assignedSessionRequests  SessionRequest[]             @relation("SessionRequestAssignedTutor")
+  preferredWeeklyRequests  WeeklyPlanningRequest[]      @relation("WeeklyPlanningPreferredTutor")
+  requestedWeeklyPlanSlots WeeklyPlanningRequestSlot[]  @relation("WeeklyPlanningRequestedTutor")
 
   @@map("tutors")
 }
@@ -355,14 +404,16 @@ model Student {
   createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  account         Account                  @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  subjects        StudentSubject[]
-  guardians       StudentGuardian[]
-  enrollments     Enrollment[]
-  sessions        TutoringSession[]
-  sessionRequests SessionRequest[]
-  preferredTutors StudentTutorPreference[]
+  tenant                 Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account                Account                  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  subjects               StudentSubject[]
+  guardians              StudentGuardian[]
+  enrollments            Enrollment[]
+  sessions               TutoringSession[]
+  sessionRequests        SessionRequest[]
+  weeklyPlanningRequests WeeklyPlanningRequest[]
+  hourBlockUsages        HourBlockUsage[]
+  preferredTutors        StudentTutorPreference[]
 
   @@index([tenantId, status])
   @@index([accountId])
@@ -502,42 +553,155 @@ model TutorAvailabilityException {
 }
 
 model SessionRequest {
-  id                  String               @id @default(uuid()) @db.Uuid
-  tenantId            String               @map("tenant_id") @db.Uuid
-  accountId           String               @map("account_id") @db.Uuid
-  studentId           String               @map("student_id") @db.Uuid
-  requestedByUserId   String?              @map("requested_by_user_id") @db.Uuid
-  requestedForTutorId String?              @map("requested_for_tutor_id") @db.Uuid
-  assignedTutorId     String?              @map("assigned_tutor_id") @db.Uuid
-  subject             String
-  targetLevel         Int?                 @map("target_level")
-  modality            SessionModality
-  preferredStartAt    DateTime?            @map("preferred_start_at") @db.Timestamptz(6)
-  windowStartAt       DateTime?            @map("window_start_at") @db.Timestamptz(6)
-  windowEndAt         DateTime?            @map("window_end_at") @db.Timestamptz(6)
-  durationHours       Int                  @default(1) @map("duration_hours")
-  source              SessionRequestSource @default(PARENT)
-  status              SessionRequestStatus @default(PENDING_REVIEW)
-  notes               String?
-  decisionNotes       String?              @map("decision_notes")
-  resolvedByUserId    String?              @map("resolved_by_user_id") @db.Uuid
-  resolvedAt          DateTime?            @map("resolved_at") @db.Timestamptz(6)
-  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                   String               @id @default(uuid()) @db.Uuid
+  tenantId             String               @map("tenant_id") @db.Uuid
+  accountId            String               @map("account_id") @db.Uuid
+  studentId            String               @map("student_id") @db.Uuid
+  requestedByUserId    String?              @map("requested_by_user_id") @db.Uuid
+  requestedForTutorId  String?              @map("requested_for_tutor_id") @db.Uuid
+  assignedTutorId      String?              @map("assigned_tutor_id") @db.Uuid
+  subject              String
+  targetLevel          Int?                 @map("target_level")
+  modality             SessionModality
+  preferredStartAt     DateTime?            @map("preferred_start_at") @db.Timestamptz(6)
+  windowStartAt        DateTime?            @map("window_start_at") @db.Timestamptz(6)
+  windowEndAt          DateTime?            @map("window_end_at") @db.Timestamptz(6)
+  durationHours        Int                  @default(1) @map("duration_hours")
+  source               SessionRequestSource @default(PARENT)
+  status               SessionRequestStatus @default(PENDING_REVIEW)
+  notes                String?
+  decisionNotes        String?              @map("decision_notes")
+  weeklyPlanningSlotId String?              @unique @map("weekly_planning_slot_id") @db.Uuid
+  resolvedByUserId     String?              @map("resolved_by_user_id") @db.Uuid
+  resolvedAt           DateTime?            @map("resolved_at") @db.Timestamptz(6)
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  account           Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  student           Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  requestedByUser   User?             @relation("SessionRequestCreatedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
-  requestedForTutor Tutor?            @relation("SessionRequestRequestedTutor", fields: [requestedForTutorId], references: [id], onDelete: SetNull)
-  assignedTutor     Tutor?            @relation("SessionRequestAssignedTutor", fields: [assignedTutorId], references: [id], onDelete: SetNull)
-  resolvedByUser    User?             @relation("SessionRequestResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
-  sessions          TutoringSession[]
+  tenant             Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account            Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  student            Student                    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  requestedByUser    User?                      @relation("SessionRequestCreatedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  requestedForTutor  Tutor?                     @relation("SessionRequestRequestedTutor", fields: [requestedForTutorId], references: [id], onDelete: SetNull)
+  assignedTutor      Tutor?                     @relation("SessionRequestAssignedTutor", fields: [assignedTutorId], references: [id], onDelete: SetNull)
+  weeklyPlanningSlot WeeklyPlanningRequestSlot? @relation(fields: [weeklyPlanningSlotId], references: [id], onDelete: SetNull)
+  resolvedByUser     User?                      @relation("SessionRequestResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  sessions           TutoringSession[]
 
   @@index([tenantId, status, createdAt])
   @@index([tenantId, studentId, status])
   @@index([tenantId, assignedTutorId, status])
   @@map("session_requests")
+}
+
+model HourBlock {
+  id                      String          @id @default(uuid()) @db.Uuid
+  tenantId                String          @map("tenant_id") @db.Uuid
+  accountId               String          @map("account_id") @db.Uuid
+  agreementId             String?         @map("agreement_id") @db.Uuid
+  createdByUserId         String?         @map("created_by_user_id") @db.Uuid
+  label                   String?         @default("Prepaid hours")
+  purchasedHours          Int             @map("purchased_hours")
+  consumedHours           Int             @default(0) @map("consumed_hours")
+  hourlyRateCents         Int             @map("hourly_rate_cents")
+  missedExcusedFeeCents   Int             @default(0) @map("missed_excused_fee_cents")
+  missedUnexcusedFeeCents Int             @default(0) @map("missed_unexcused_fee_cents")
+  purchasedAt             DateTime        @default(now()) @map("purchased_at") @db.Timestamptz(6)
+  expiresAt               DateTime?       @map("expires_at") @db.Date
+  status                  HourBlockStatus @default(ACTIVE)
+  notes                   String?
+  createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account       Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  agreement     ServiceAgreement? @relation(fields: [agreementId], references: [id], onDelete: SetNull)
+  createdByUser User?             @relation("HourBlockCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  usages        HourBlockUsage[]
+
+  @@index([tenantId, accountId, status])
+  @@index([tenantId, purchasedAt(sort: Desc)])
+  @@map("hour_blocks")
+}
+
+model HourBlockUsage {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  accountId       String             @map("account_id") @db.Uuid
+  hourBlockId     String             @map("hour_block_id") @db.Uuid
+  studentId       String?            @map("student_id") @db.Uuid
+  sessionId       String?            @map("session_id") @db.Uuid
+  kind            HourBlockUsageKind
+  hoursDelta      Int                @map("hours_delta")
+  rateCents       Int?               @map("rate_cents")
+  feeCents        Int                @default(0) @map("fee_cents")
+  notes           String?
+  createdByUserId String?            @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account       Account          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  hourBlock     HourBlock        @relation(fields: [hourBlockId], references: [id], onDelete: Restrict)
+  student       Student?         @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  session       TutoringSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  createdByUser User?            @relation("HourBlockUsageCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, accountId, createdAt(sort: Desc)])
+  @@index([hourBlockId, createdAt(sort: Desc)])
+  @@index([sessionId])
+  @@map("hour_block_usages")
+}
+
+model WeeklyPlanningRequest {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  tenantId            String                      @map("tenant_id") @db.Uuid
+  accountId           String                      @map("account_id") @db.Uuid
+  studentId           String                      @map("student_id") @db.Uuid
+  requestedByUserId   String?                     @map("requested_by_user_id") @db.Uuid
+  preferredTutorId    String?                     @map("preferred_tutor_id") @db.Uuid
+  weekStartDate       DateTime                    @map("week_start_date") @db.Date
+  submitByAt          DateTime?                   @map("submit_by_at") @db.Timestamptz(6)
+  status              WeeklyPlanningRequestStatus @default(SUBMITTED)
+  source              WeeklyPlanningRequestSource @default(PARENT)
+  totalRequestedHours Int                         @default(0) @map("total_requested_hours")
+  notes               String?
+  createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account         Account                     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  student         Student                     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  requestedByUser User?                       @relation("WeeklyRequestCreatedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  preferredTutor  Tutor?                      @relation("WeeklyPlanningPreferredTutor", fields: [preferredTutorId], references: [id], onDelete: SetNull)
+  slots           WeeklyPlanningRequestSlot[]
+
+  @@index([tenantId, status, weekStartDate])
+  @@index([tenantId, studentId, weekStartDate])
+  @@map("weekly_planning_requests")
+}
+
+model WeeklyPlanningRequestSlot {
+  id                      String                        @id @default(uuid()) @db.Uuid
+  tenantId                String                        @map("tenant_id") @db.Uuid
+  weeklyPlanningRequestId String                        @map("weekly_planning_request_id") @db.Uuid
+  weekday                 Int
+  startMinute             Int?                          @map("start_minute")
+  durationHours           Int                           @default(1) @map("duration_hours")
+  subject                 String
+  targetLevel             Int?                          @map("target_level")
+  modality                SessionModality
+  flexibility             WeeklyPlanningSlotFlexibility @default(PREFERRED_HOUR)
+  requestedTutorId        String?                       @map("requested_tutor_id") @db.Uuid
+  notes                   String?
+  createdAt               DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  weeklyPlanningRequest WeeklyPlanningRequest @relation(fields: [weeklyPlanningRequestId], references: [id], onDelete: Cascade)
+  requestedTutor        Tutor?                @relation("WeeklyPlanningRequestedTutor", fields: [requestedTutorId], references: [id], onDelete: SetNull)
+  sessionRequest        SessionRequest?
+
+  @@index([tenantId, weeklyPlanningRequestId, weekday])
+  @@index([tenantId, requestedTutorId])
+  @@map("weekly_planning_request_slots")
 }
 
 model ServiceAgreement {
@@ -561,6 +725,7 @@ model ServiceAgreement {
   service       Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   createdByUser User?         @relation("AgreementCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   enrollments   Enrollment[]
+  hourBlocks    HourBlock[]
   invoiceLines  InvoiceLine[]
 
   @@index([accountId])
@@ -609,13 +774,14 @@ model TutoringSession {
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  enrollment     Enrollment      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
-  student        Student         @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  tutor          Tutor           @relation(fields: [tutorId], references: [id], onDelete: Restrict)
-  sessionRequest SessionRequest? @relation(fields: [sessionRequestId], references: [id], onDelete: SetNull)
-  createdByUser  User?           @relation("SessionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  invoiceLines   InvoiceLine[]
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enrollment      Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  student         Student          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  tutor           Tutor            @relation(fields: [tutorId], references: [id], onDelete: Restrict)
+  sessionRequest  SessionRequest?  @relation(fields: [sessionRequestId], references: [id], onDelete: SetNull)
+  createdByUser   User?            @relation("SessionCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  hourBlockUsages HourBlockUsage[]
+  invoiceLines    InvoiceLine[]
 
   @@index([tutorId, startsAt])
   @@index([studentId, startsAt])

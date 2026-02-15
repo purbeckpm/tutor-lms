@@ -99,3 +99,7 @@ All instructional work is sold, taught, and billed in **whole-hour increments**.
 - Student experience is read-only in MVP.
 - Scheduling workflow is request-first (parent submits; tutor/admin/owner confirms).
 - Tutor scheduling supply model is weekly fixed availability with date-based exceptions.
+- Parent scheduling demand is week-ahead planning (request submitted by prior-week cutoff for admin scheduling).
+- Billing model includes prepaid hour blocks (e.g., 80h at agreed rate) consumed as sessions are delivered/scheduled outcomes posted.
+- Missed-excused hours do not consume prepaid hours.
+- Owner timezone setting is required for interpreting scheduling cutoff policy.

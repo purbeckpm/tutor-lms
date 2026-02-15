@@ -1,5 +1,6 @@
 import { SessionModality, SessionRequestStatus } from "@prisma/client";
 
+import AdminWeeklyPlanningQueue from "@/components/admin-weekly-planning-queue";
 import { prisma } from "@/lib/prisma";
 
 function modalityLabel(modality: SessionModality) {
@@ -41,7 +42,7 @@ export default async function AdminPage() {
     );
   }
 
-  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount] =
+  const [sampleStudent, recentPayments, invoiceAgg, recentRequests, pendingRequestCount, weeklyPlanning] =
     await Promise.all([
       prisma.student.findFirst({
         where: { tenantId: tenant.id },
@@ -79,6 +80,15 @@ export default async function AdminPage() {
           tenantId: tenant.id,
           status: SessionRequestStatus.PENDING_REVIEW,
         },
+      }),
+      prisma.weeklyPlanningRequest.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          student: { select: { fullName: true } },
+          slots: { select: { id: true } },
+        },
+        orderBy: [{ weekStartDate: "desc" }, { createdAt: "desc" }],
+        take: 12,
       }),
     ]);
 
@@ -170,6 +180,18 @@ export default async function AdminPage() {
           )}
         </div>
       </div>
+
+      <AdminWeeklyPlanningQueue
+        tenantId={tenant.id}
+        initialItems={weeklyPlanning.map((item) => ({
+          id: item.id,
+          studentName: item.student.fullName,
+          weekStartDate: item.weekStartDate.toISOString(),
+          status: item.status,
+          totalRequestedHours: item.totalRequestedHours,
+          slotCount: item.slots.length,
+        }))}
+      />
 
       <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Scheduling requests queue</div>
