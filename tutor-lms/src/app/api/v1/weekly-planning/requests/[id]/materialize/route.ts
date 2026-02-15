@@ -29,10 +29,80 @@ function minuteToTime(startMinute: number | null | undefined) {
   return { h, m };
 }
 
-function toDateAtMinute(weekStartDate: Date, weekday: number, startMinute: number | null | undefined) {
-  const day = addDays(weekStartDate, weekday);
-  const { h, m } = minuteToTime(startMinute);
-  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h, m, 0));
+function localParts(date: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+  };
+}
+
+function utcFromLocalDateTime(
+  args: { year: number; month: number; day: number; hour: number; minute: number },
+  timezone: string,
+) {
+  let guess = Date.UTC(args.year, args.month - 1, args.day, args.hour, args.minute, 0);
+
+  for (let i = 0; i < 5; i += 1) {
+    const actual = localParts(new Date(guess), timezone);
+    const desiredAsUtc = Date.UTC(args.year, args.month - 1, args.day, args.hour, args.minute, 0);
+    const actualAsUtc = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      0,
+    );
+
+    const diff = desiredAsUtc - actualAsUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+
+  return new Date(guess);
+}
+
+function localDateForWeekday(weekStartDate: Date, weekday: number) {
+  const startNoon = new Date(
+    Date.UTC(
+      weekStartDate.getUTCFullYear(),
+      weekStartDate.getUTCMonth(),
+      weekStartDate.getUTCDate(),
+      12,
+      0,
+      0,
+    ),
+  );
+  const day = addDays(startNoon, weekday);
+  return {
+    year: day.getUTCFullYear(),
+    month: day.getUTCMonth() + 1,
+    day: day.getUTCDate(),
+  };
+}
+
+function nextLocalDate(args: { year: number; month: number; day: number }) {
+  const noon = new Date(Date.UTC(args.year, args.month - 1, args.day, 12, 0, 0));
+  const next = addDays(noon, 1);
+  return {
+    year: next.getUTCFullYear(),
+    month: next.getUTCMonth() + 1,
+    day: next.getUTCDate(),
+  };
 }
 
 export async function POST(
@@ -59,6 +129,15 @@ export async function POST(
       return NextResponse.json({ error: "Weekly planning request not found" }, { status: 404 });
     }
 
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: body.tenantId },
+      select: { timezone: true },
+    });
+
+    if (!tenant) {
+      return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+    }
+
     const created = await prisma.$transaction(async (tx) => {
       const createdRequests = [] as Array<{ id: string }>;
 
@@ -76,9 +155,36 @@ export async function POST(
           continue;
         }
 
-        const preferredStartAt = toDateAtMinute(weekly.weekStartDate, slot.weekday, slot.startMinute);
-        const windowStartAt = addDays(weekly.weekStartDate, slot.weekday);
-        const windowEndAt = addDays(windowStartAt, 1);
+        const localDate = localDateForWeekday(weekly.weekStartDate, slot.weekday);
+        const { h, m } = minuteToTime(slot.startMinute);
+
+        const preferredStartAt = utcFromLocalDateTime(
+          {
+            ...localDate,
+            hour: h,
+            minute: m,
+          },
+          tenant.timezone,
+        );
+
+        const windowStartAt = utcFromLocalDateTime(
+          {
+            ...localDate,
+            hour: 0,
+            minute: 0,
+          },
+          tenant.timezone,
+        );
+
+        const nextDate = nextLocalDate(localDate);
+        const windowEndAt = utcFromLocalDateTime(
+          {
+            ...nextDate,
+            hour: 0,
+            minute: 0,
+          },
+          tenant.timezone,
+        );
 
         const request = await tx.sessionRequest.create({
           data: {

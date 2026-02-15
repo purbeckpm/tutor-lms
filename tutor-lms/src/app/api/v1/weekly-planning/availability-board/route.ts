@@ -117,7 +117,17 @@ export async function POST(req: Request) {
       .map((cap) => cap.tutorId);
     const eligibleTutorCount = tutorIds.length;
 
-    const weekStartDate = new Date(`${localDateKey(weekStart, tenant.timezone)}T00:00:00Z`);
+    const weekStartForLookup = new Date(
+      Date.UTC(
+        weekStart.getUTCFullYear(),
+        weekStart.getUTCMonth(),
+        weekStart.getUTCDate(),
+        12,
+        0,
+        0,
+      ),
+    );
+    const weekStartDate = new Date(`${localDateKey(weekStartForLookup, tenant.timezone)}T00:00:00Z`);
 
     const submittedTutorPlans = tutorIds.length
       ? await prisma.tutorWeekPlan.findMany({
