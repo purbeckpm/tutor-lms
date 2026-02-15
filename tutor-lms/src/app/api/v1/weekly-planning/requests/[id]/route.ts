@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
 import { requireDemoRole } from "@/lib/api-auth";
+import { recordAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 const patchSlotSchema = z.object({
@@ -146,6 +147,19 @@ export async function PATCH(
           slots: { orderBy: [{ weekday: "asc" }, { startMinute: "asc" }] },
         },
       });
+    });
+
+    await recordAuditEvent(prisma, {
+      tenantId: body.tenantId,
+      actorRole: auth.role,
+      entityType: "WEEKLY_PLANNING_REQUEST",
+      entityId: weekly.id,
+      action: "UPDATED",
+      summary: "Weekly planning request edited by admin",
+      metadata: {
+        slotPatchCount: body.slots.length,
+        totalRequestedHours: updated.totalRequestedHours,
+      },
     });
 
     return NextResponse.json(updated);

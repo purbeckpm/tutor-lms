@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
 import { requireDemoRole } from "@/lib/api-auth";
+import { recordAuditEvent } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 const materializeSchema = z.object({
@@ -252,6 +253,20 @@ export async function POST(
       });
 
       return createdRequests;
+    });
+
+    await recordAuditEvent(prisma, {
+      tenantId: body.tenantId,
+      actorUserId: body.reviewerUserId,
+      actorRole: auth.role,
+      entityType: "WEEKLY_PLANNING_REQUEST",
+      entityId: weekly.id,
+      action: "MATERIALIZED",
+      summary: "Weekly planning request materialized into session requests",
+      metadata: {
+        createdSessionRequests: created.length,
+        updateStatus: body.updateStatus,
+      },
     });
 
     return NextResponse.json({ createdSessionRequests: created.length, items: created });

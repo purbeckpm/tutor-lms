@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
 import { requireDemoRole } from "@/lib/api-auth";
+import { recordAuditEvent } from "@/lib/audit";
 import { checkTutorAvailability } from "@/lib/scheduling";
 import { prisma } from "@/lib/prisma";
 
@@ -72,6 +73,16 @@ export async function POST(req: Request, { params }: RouteParams) {
       }
 
       const rejected = await prisma.sessionRequest.findUnique({ where: { id: requestRecord.id } });
+      await recordAuditEvent(prisma, {
+        tenantId: body.tenantId,
+        actorUserId: body.reviewerUserId,
+        actorRole: auth.role,
+        entityType: "SESSION_REQUEST",
+        entityId: requestRecord.id,
+        action: "REJECTED",
+        summary: "Session request rejected",
+        metadata: { decisionNotes: body.decisionNotes ?? null },
+      });
       return NextResponse.json({ request: rejected });
     }
 
@@ -95,6 +106,16 @@ export async function POST(req: Request, { params }: RouteParams) {
       }
 
       const canceled = await prisma.sessionRequest.findUnique({ where: { id: requestRecord.id } });
+      await recordAuditEvent(prisma, {
+        tenantId: body.tenantId,
+        actorUserId: body.reviewerUserId,
+        actorRole: auth.role,
+        entityType: "SESSION_REQUEST",
+        entityId: requestRecord.id,
+        action: "CANCELED",
+        summary: "Session request canceled",
+        metadata: { decisionNotes: body.decisionNotes ?? null },
+      });
       return NextResponse.json({ request: canceled });
     }
 
@@ -273,6 +294,21 @@ export async function POST(req: Request, { params }: RouteParams) {
       });
 
       const updatedRequest = await tx.sessionRequest.findUnique({ where: { id: requestRecord.id } });
+
+      await recordAuditEvent(tx, {
+        tenantId: body.tenantId,
+        actorUserId: body.reviewerUserId,
+        actorRole: auth.role,
+        entityType: "SESSION_REQUEST",
+        entityId: requestRecord.id,
+        action: "APPROVED",
+        summary: "Session request approved and session booked",
+        metadata: {
+          tutorId: approvedTutorId,
+          startsAt: approvedStartsAt.toISOString(),
+          sessionId: session.id,
+        },
+      });
 
       return { session, request: updatedRequest, reused: false };
     });

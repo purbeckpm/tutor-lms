@@ -203,6 +203,7 @@ model Tenant {
   invoiceLines           InvoiceLine[]
   payments               Payment[]
   paymentAllocs          PaymentAllocation[]
+  auditEvents            AuditEvent[]
   taxConfig              TenantTaxConfig?
 
   @@map("tenants")
@@ -237,6 +238,7 @@ model User {
   hourBlockUsagesCreated  HourBlockUsage[]        @relation("HourBlockUsageCreatedBy")
   invoicesCreated         Invoice[]               @relation("InvoiceCreatedBy")
   paymentsCreated         Payment[]               @relation("PaymentCreatedBy")
+  auditEventsAuthored     AuditEvent[]            @relation("AuditEventActor")
 
   @@unique([tenantId, email])
   @@map("users")
@@ -733,6 +735,26 @@ model WeeklyPlanningRequestSlot {
   @@index([tenantId, weeklyPlanningRequestId, weekday])
   @@index([tenantId, requestedTutorId])
   @@map("weekly_planning_request_slots")
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorRole   String?  @map("actor_role")
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id") @db.Uuid
+  action      String
+  summary     String?
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorUser User?  @relation("AuditEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, entityType, entityId, createdAt(sort: Desc)])
+  @@map("audit_events")
 }
 
 model ServiceAgreement {
