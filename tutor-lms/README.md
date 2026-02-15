@@ -83,11 +83,30 @@ Returns ranked tutors using:
 - modality match
 - level fit (when configured)
 
-### Invoice generation from completed sessions
+### Invoices
+- `GET /api/v1/invoices?tenantId=<uuid>&accountId=<optional>&status=<optional>`
 - `POST /api/v1/invoices/generate`
 
-Creates an ISSUED invoice from uninvoiced completed sessions for an account and links each line to session + agreement.
+Generation creates an ISSUED invoice from uninvoiced completed sessions for an account and links each line to session + agreement.
 Now tax-aware via tenant tax config (CA-ready defaults).
+
+### Payments
+- `GET /api/v1/payments?tenantId=<uuid>&accountId=<optional>`
+- `POST /api/v1/payments`
+
+Supports explicit invoice allocations or automatic oldest-balance allocation.
+Updates invoice balances/statuses in the same transaction.
+
+### Scheduling slot candidates
+- `POST /api/v1/scheduling/slot-candidates`
+
+Inputs: tenantId + subject + modality + startsAt (+ optional studentId).
+Returns available tutor candidates (conflict-aware, preference/level weighted).
+
+### Reporting
+- `GET /api/v1/reports/overview?tenantId=<uuid>`
+
+Returns tenant-level operational + billing summary metrics.
 
 ## Demo auth + portals
 - Login page: `/login`
@@ -96,6 +115,6 @@ Now tax-aware via tenant tax config (CA-ready defaults).
 
 ## Next build targets
 1. Replace demo-cookie auth with real credential-based auth + DB-backed RBAC
-2. Payment posting endpoint + invoice balance rollups/refunds
+2. Refunds/credit memo workflow + payment reversal safety
 3. Parent portal and tutor portal UX polish
 4. Schedule management (phase 2)

@@ -5,6 +5,16 @@ export default async function StudentPage() {
     include: {
       account: { select: { name: true } },
       subjects: true,
+      preferredTutors: {
+        include: {
+          tutor: {
+            include: {
+              user: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+        orderBy: { rank: "asc" },
+      },
       sessions: {
         include: {
           tutor: {
@@ -54,6 +64,21 @@ export default async function StudentPage() {
       </div>
 
       <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Preferred tutors</div>
+        {student.preferredTutors.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No preferred tutors selected.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {student.preferredTutors.map((pref) => (
+              <li key={pref.id}>
+                Rank {pref.rank}: {pref.tutor.user.firstName} {pref.tutor.user.lastName} ({pref.subject})
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Session history</div>
         {student.sessions.length === 0 ? (
           <div className="mt-2 text-zinc-500">No sessions yet.</div>
@@ -62,7 +87,7 @@ export default async function StudentPage() {
             {student.sessions.map((session) => (
               <li key={session.id}>
                 {new Date(session.startsAt).toLocaleString()} · {session.durationHours}h ·
-                {` ${session.status} · `}
+                {` ${session.status} · ${session.modality === "IN_PERSON" ? "In-person" : "Online"} · `}
                 {session.tutor.user.firstName} {session.tutor.user.lastName}
               </li>
             ))}

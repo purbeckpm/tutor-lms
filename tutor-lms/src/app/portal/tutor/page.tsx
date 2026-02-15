@@ -9,6 +9,13 @@ export default async function TutorPage() {
         where: { isActive: true },
         orderBy: [{ subject: "asc" }, { modality: "asc" }],
       },
+      preferredByStudents: {
+        include: {
+          student: { select: { fullName: true } },
+        },
+        orderBy: { rank: "asc" },
+        take: 5,
+      },
       sessions: {
         include: { student: { select: { fullName: true } } },
         orderBy: { startsAt: "desc" },
@@ -50,6 +57,21 @@ export default async function TutorPage() {
       </div>
 
       <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Preferred by students</div>
+        {tutor.preferredByStudents.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No preference links yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {tutor.preferredByStudents.map((pref) => (
+              <li key={pref.id}>
+                {pref.student.fullName} · rank {pref.rank} · {pref.subject}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
         <div className="font-medium">Recent sessions</div>
         {tutor.sessions.length === 0 ? (
           <div className="mt-2 text-zinc-500">No sessions yet.</div>
@@ -57,7 +79,8 @@ export default async function TutorPage() {
           <ul className="mt-2 space-y-1 text-zinc-700">
             {tutor.sessions.map((session) => (
               <li key={session.id}>
-                {session.student.fullName} · {session.durationHours}h · {session.status}
+                {session.student.fullName} · {session.durationHours}h · {session.status} ·
+                {` ${session.modality === "IN_PERSON" ? "In-person" : "Online"}`}
               </li>
             ))}
           </ul>

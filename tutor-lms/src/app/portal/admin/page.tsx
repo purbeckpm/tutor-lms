@@ -6,6 +6,13 @@ function modalityLabel(modality: SessionModality) {
   return modality === SessionModality.IN_PERSON ? "In-person" : "Online";
 }
 
+function formatCents(cents: number) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(cents / 100);
+}
+
 export default async function AdminPage() {
   const tenant = await prisma.tenant.findFirst({
     include: {
@@ -32,14 +39,26 @@ export default async function AdminPage() {
     );
   }
 
-  const sampleStudent = await prisma.student.findFirst({
-    where: { tenantId: tenant.id },
-    include: {
-      subjects: true,
-      preferredTutors: { orderBy: { rank: "asc" } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  const [sampleStudent, recentPayments, invoiceAgg] = await Promise.all([
+    prisma.student.findFirst({
+      where: { tenantId: tenant.id },
+      include: {
+        subjects: true,
+        preferredTutors: { orderBy: { rank: "asc" } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.payment.findMany({
+      where: { tenantId: tenant.id },
+      include: { account: { select: { name: true } } },
+      orderBy: { receivedAt: "desc" },
+      take: 5,
+    }),
+    prisma.invoice.aggregate({
+      where: { tenantId: tenant.id },
+      _sum: { totalCents: true, balanceCents: true, taxCents: true },
+    }),
+  ]);
 
   let matchingPreview: Array<{
     tutorName: string;
@@ -82,7 +101,7 @@ export default async function AdminPage() {
       <div>
         <h1 className="text-2xl font-semibold">Admin Workspace</h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Tenant operations, matching, and billing controls.
+          Tenant operations, matching, billing, and cashflow controls.
         </p>
       </div>
 
@@ -101,20 +120,33 @@ export default async function AdminPage() {
         ))}
       </div>
 
-      <div className="rounded-lg border p-4 text-sm">
-        <div className="font-medium">Tax profile (California-ready)</div>
-        {tenant.taxConfig ? (
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="font-medium">Billing snapshot</div>
           <ul className="mt-2 space-y-1 text-zinc-700">
-            <li>State: {tenant.taxConfig.stateCode}</li>
-            <li>Region: {tenant.taxConfig.regionName ?? "Not set"}</li>
-            <li>Default sales tax: {(tenant.taxConfig.defaultSalesTaxBps / 100).toFixed(2)}%</li>
-            <li>
-              Tutoring services taxable: {tenant.taxConfig.tutoringServicesTaxable ? "Yes" : "No"}
-            </li>
+            <li>Total invoiced: {formatCents(invoiceAgg._sum.totalCents ?? 0)}</li>
+            <li>Open balance: {formatCents(invoiceAgg._sum.balanceCents ?? 0)}</li>
+            <li>Tax invoiced: {formatCents(invoiceAgg._sum.taxCents ?? 0)}</li>
           </ul>
-        ) : (
-          <div className="mt-2 text-zinc-500">No tax profile configured.</div>
-        )}
+        </div>
+
+        <div className="rounded-lg border p-4 text-sm">
+          <div className="font-medium">Tax profile (California-ready)</div>
+          {tenant.taxConfig ? (
+            <ul className="mt-2 space-y-1 text-zinc-700">
+              <li>State: {tenant.taxConfig.stateCode}</li>
+              <li>Region: {tenant.taxConfig.regionName ?? "Not set"}</li>
+              <li>
+                Default sales tax: {(tenant.taxConfig.defaultSalesTaxBps / 100).toFixed(2)}%
+              </li>
+              <li>
+                Tutoring services taxable: {tenant.taxConfig.tutoringServicesTaxable ? "Yes" : "No"}
+              </li>
+            </ul>
+          ) : (
+            <div className="mt-2 text-zinc-500">No tax profile configured.</div>
+          )}
+        </div>
       </div>
 
       <div className="rounded-lg border p-4 text-sm">
@@ -127,6 +159,21 @@ export default async function AdminPage() {
               <li key={`${item.tutorName}-${item.subject}-${item.modality}`}>
                 {item.tutorName} · {item.subject} · {modalityLabel(item.modality)}
                 {item.preferred ? " · preferred" : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Recent payments</div>
+        {recentPayments.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No payments posted yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {recentPayments.map((payment) => (
+              <li key={payment.id}>
+                {payment.account.name} · {formatCents(payment.amountCents)} · {payment.method}
               </li>
             ))}
           </ul>
