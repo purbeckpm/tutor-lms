@@ -1,17 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type PendingRequestItem = {
   id: string;
+  accountName: string;
   studentName: string;
   subject: string;
   modality: "ONLINE" | "IN_PERSON";
   durationHours: number;
   preferredStartAt: string | null;
+  requestedTutorId: string | null;
   requestedTutorName: string | null;
   status: string;
+  createdAt: string;
 };
 
 type TutorOption = {
@@ -24,6 +27,15 @@ function toDateTimeLocalInput(iso: string | null) {
   const d = new Date(iso);
   const pad = (v: number) => String(v).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function slotLabel(iso: string | null) {
+  if (!iso) return "Flexible start";
+  return new Date(iso).toLocaleString();
+}
+
+function requestQueueKey(item: PendingRequestItem) {
+  return `${item.subject}|${item.modality}|${item.preferredStartAt ?? "FLEX"}|${item.requestedTutorId ?? "ANY"}`;
 }
 
 export default function AdminSessionRequestReview({
@@ -45,13 +57,33 @@ export default function AdminSessionRequestReview({
       items.map((item) => [
         item.id,
         {
-          tutorId: "",
+          tutorId: item.requestedTutorId ?? "",
           startsAtLocal: toDateTimeLocalInput(item.preferredStartAt),
           decisionNotes: "",
         },
       ]),
     ),
   );
+
+  const queuePositionById = useMemo(() => {
+    const byId = new Map<string, number>();
+    const groups = new Map<string, PendingRequestItem[]>();
+
+    for (const item of items) {
+      const key = requestQueueKey(item);
+      const existing = groups.get(key) ?? [];
+      existing.push(item);
+      groups.set(key, existing);
+    }
+
+    for (const [, group] of groups) {
+      group
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+        .forEach((row, index) => byId.set(row.id, index + 1));
+    }
+
+    return byId;
+  }, [items]);
 
   async function approve(id: string) {
     const draft = drafts[id];
@@ -126,6 +158,9 @@ export default function AdminSessionRequestReview({
   return (
     <section className="rounded-lg border p-4 text-sm">
       <div className="font-medium">Pending session requests (final approval)</div>
+      <p className="mt-1 text-xs text-zinc-600">
+        Queue is first-in-first-reviewed per hour/tutor lane. Approve the oldest request first.
+      </p>
 
       {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
 
@@ -135,12 +170,19 @@ export default function AdminSessionRequestReview({
         <ul className="mt-2 space-y-2">
           {items.map((item) => {
             const draft = drafts[item.id];
+            const queuePosition = queuePositionById.get(item.id) ?? 1;
+            const blockedByQueue = queuePosition > 1;
 
             return (
               <li key={item.id} className="rounded border p-2">
                 <div className="text-zinc-700">
-                  {item.studentName} · {item.subject} · {item.modality} · {item.durationHours}h
+                  {item.accountName} · {item.studentName} · {item.subject} · {item.modality} · {item.durationHours}h
+                </div>
+                <div className="mt-1 text-xs text-zinc-500">
+                  Slot: {slotLabel(item.preferredStartAt)}
                   {item.requestedTutorName ? ` · requested ${item.requestedTutorName}` : ""}
+                  {` · queue #${queuePosition}`}
+                  {blockedByQueue ? " (wait for older request)" : " (next in line)"}
                 </div>
 
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -199,7 +241,7 @@ export default function AdminSessionRequestReview({
                   <button
                     type="button"
                     className="rounded border px-2 py-1 text-xs"
-                    disabled={busyId === item.id}
+                    disabled={busyId === item.id || blockedByQueue}
                     onClick={() => void approve(item.id)}
                   >
                     {busyId === item.id ? "Working..." : "Approve + book"}

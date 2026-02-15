@@ -107,13 +107,14 @@ export default async function AdminPage() {
           status: SessionRequestStatus.PENDING_REVIEW,
         },
         include: {
+          account: { select: { name: true } },
           student: { select: { fullName: true } },
           requestedForTutor: {
             include: { user: { select: { firstName: true, lastName: true } } },
           },
         },
         orderBy: { createdAt: "asc" },
-        take: 30,
+        take: 60,
       }),
       prisma.tutor.findMany({
         where: { tenantId: tenant.id, isActive: true },
@@ -233,15 +234,18 @@ export default async function AdminPage() {
         tenantId={tenant.id}
         items={pendingReviewRequests.map((request) => ({
           id: request.id,
+          accountName: request.account.name,
           studentName: request.student.fullName,
           subject: request.subject,
           modality: request.modality,
           durationHours: request.durationHours,
           preferredStartAt: request.preferredStartAt?.toISOString() ?? null,
+          requestedTutorId: request.requestedForTutorId,
           requestedTutorName: request.requestedForTutor
             ? `${request.requestedForTutor.user.firstName} ${request.requestedForTutor.user.lastName}`
             : null,
           status: request.status,
+          createdAt: request.createdAt.toISOString(),
         }))}
         tutorOptions={tutors.map((tutor) => ({
           id: tutor.id,
