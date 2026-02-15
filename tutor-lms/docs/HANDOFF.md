@@ -1,0 +1,98 @@
+# Tutor LMS — HANDOFF
+
+Last updated: 2026-02-15 (PST)
+
+## 1) Current Product State (MVP+ hardening)
+
+Implemented and validated:
+- Tutor week-ahead scheduling with submission gating (`DRAFT`/`SUBMITTED`).
+- Parent weekly availability board with slot-state UX and contested pending-slot behavior.
+- Queue semantics with first-request priority enforcement at approval time.
+- Admin weekly planning review/edit/materialize flow.
+- Admin final session request review (approve/reject/cancel).
+- Tutor profile + capabilities management; parent multi-tutor selection details.
+- Timezone alignment fixes in board/materialization/approval checks.
+- Route-level demo-role RBAC guards on critical scheduling/profile routes.
+- Concurrency hardening in request review (atomic claim + conflict semantics).
+- Audit events model + logging for key transitions + read API.
+
+## 2) Key Decisions (do not regress)
+
+- Whole-hour policy only (starts on hour; integer duration hours).
+- Parent board should only include tutors with submitted week plans.
+- Availability edits must invalidate submitted week plans (back to `DRAFT`).
+- Pending slots are still requestable until finalized.
+- First request has approval priority for same hour/tutor lane.
+
+## 3) Recent Commits (important)
+
+- `3912833` Update PRD with implemented scheduling, RBAC, reliability, and audit progress.
+- `df9ced2` Add audit events and log scheduling/weekly-planning state transitions.
+- `0101a02` Harden request review against concurrent resolution races.
+- `6abe2b9` Add role-based API guards for scheduling and tutor profile flows.
+- `4302808` Add tutor profile builder and subject-driven parent selection.
+- `0f6d19e` Polish admin pending queue with slot-lane ordering and queue cues.
+- `42cfc75` Support contested pending slots with explicit parent queue states.
+
+## 4) Priority Next Tasks
+
+1. Expand audit coverage:
+   - enrollment/tutor-assignment changes
+   - billing mutations (invoice/payment adjustments)
+2. Add E2E test pack for:
+   - contested pending queue
+   - first-request priority
+   - timezone boundary cases
+   - multi-tutor selection
+3. Add notification layer:
+   - parent/tutor/admin state-change alerts.
+
+## 5) Runbook (local)
+
+From `tutor-lms/`:
+
+```bash
+npm run lint
+npm run build
+npx prisma migrate deploy
+```
+
+If Prisma generate fails on Windows with EPERM (locked `query_engine-windows.dll.node`):
+1. Stop local Next dev/node processes using `tutor-lms`.
+2. Re-run:
+```bash
+npx prisma generate
+```
+
+## 6) API Surface Added Recently
+
+- `POST /api/v1/scheduling/weeks/submit`
+- `GET /api/v1/scheduling/weeks/preview`
+- `GET/PATCH /api/v1/tutors/profile`
+- `PUT /api/v1/tutors/capabilities`
+- `POST /api/v1/weekly-planning/availability-board`
+- `GET/PATCH /api/v1/weekly-planning/requests/[id]`
+- `POST /api/v1/weekly-planning/requests/[id]/materialize`
+- `POST /api/v1/scheduling/requests/[id]/review`
+- `GET /api/v1/audit/events`
+
+## 7) How to use this file in new sessions
+
+At session start, do this in order:
+1. Read `docs/PRD.md` (business + roadmap).
+2. Read `docs/HANDOFF.md` (current implementation truth).
+3. Pick exactly one item from **Priority Next Tasks**.
+4. Ship one scoped commit.
+5. Update `HANDOFF.md` section(s) touched:
+   - product state,
+   - recent commits,
+   - next tasks.
+
+## 8) Low-token operating mode
+
+Use short status format only:
+- `status: working|blocked|done`
+- `deliverable: <single target>`
+- `result: <commit or blocker>`
+
+Avoid pasting long logs unless command fails.
