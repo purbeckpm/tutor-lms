@@ -11,7 +11,8 @@
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:seed": "node prisma/seed.mjs"
+    "prisma:seed": "node prisma/seed.mjs",
+    "qa:e2e:queue-priority": "node scripts/e2e-queue-priority.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.16.3",

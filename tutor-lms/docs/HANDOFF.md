@@ -19,6 +19,9 @@ Implemented and validated:
   - invoice generation
   - payment recording/allocation
   - enrollment tutor assignment during approval.
+- Added executable E2E QA script for queue semantics:
+  - contested pending-slot visibility
+  - first-request priority enforcement (`409` guard on newer approval).
 
 ## 2) Key Decisions (do not regress)
 
@@ -43,11 +46,10 @@ Implemented and validated:
 1. Expand audit coverage further:
    - invoice/payment edits, reversals, void/refund paths
    - additional enrollment lifecycle transitions beyond tutor assignment
-2. Add E2E test pack for:
-   - contested pending queue
-   - first-request priority
+2. Expand E2E test pack further for:
    - timezone boundary cases
    - multi-tutor selection
+   - materialize/approval race edges
 3. Add notification layer:
    - parent/tutor/admin state-change alerts.
 
@@ -59,6 +61,7 @@ From `tutor-lms/`:
 npm run lint
 npm run build
 npx prisma migrate deploy
+npm run qa:e2e:queue-priority   # requires app running on BASE_URL (default http://localhost:3000)
 ```
 
 If Prisma generate fails on Windows with EPERM (locked `query_engine-windows.dll.node`):
