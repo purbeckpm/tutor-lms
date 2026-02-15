@@ -90,3 +90,10 @@ All instructional work is sold, taught, and billed in **whole-hour increments**.
 - explicit status enums
 - integer cents for money (no floating point)
 - integer hours for all instructional billing quantities
+
+## 10) Confirmed Product Decisions (2026-02-15)
+- Platform is multi-tenant for one-or-many independently managed tutoring companies.
+- Tutor matching priorities: subject, level, modality; preferred tutors are a preference signal.
+- Tax modeling is required (California-oriented defaults in MVP).
+- MVP-first build strategy; full business depth iterates over time.
+- Student experience is read-only in MVP.

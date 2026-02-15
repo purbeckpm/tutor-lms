@@ -1,9 +1,25 @@
 import bcrypt from "bcryptjs";
-import { AgreementStatus, RoleType } from "@prisma/client";
+import { AgreementStatus, RoleType, SessionModality } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
 import { prisma } from "@/lib/prisma";
+
+const subjectInputSchema = z.union([
+  z.string().min(1),
+  z.object({
+    subject: z.string().min(1),
+    targetLevel: z.number().int().min(1).max(13).optional(),
+    preferredModality: z.nativeEnum(SessionModality).optional(),
+  }),
+]);
+
+const tutorCapabilitySchema = z.object({
+  subject: z.string().min(1),
+  modality: z.nativeEnum(SessionModality),
+  minGradeLevel: z.number().int().min(1).max(13).optional(),
+  maxGradeLevel: z.number().int().min(1).max(13).optional(),
+});
 
 const bootstrapSchema = z.object({
   tenantName: z.string().min(2),
@@ -33,19 +49,56 @@ const bootstrapSchema = z.object({
       firstName: z.string().min(1),
       lastName: z.string().min(1),
       hourlyPayRateCents: z.number().int().nonnegative().optional(),
+      capabilities: z.array(tutorCapabilitySchema).optional(),
     })
     .optional(),
   student: z.object({
     fullName: z.string().min(1),
     gradeLevel: z.string().optional(),
-    subjects: z.array(z.string().min(1)).default([]),
+    subjects: z.array(subjectInputSchema).default([]),
   }),
   service: z.object({
     serviceCode: z.string().min(1).default("TUTORING_1ON1"),
     name: z.string().min(1).default("1:1 Tutoring"),
     hourlyRateCents: z.number().int().nonnegative(),
   }),
+  taxConfig: z
+    .object({
+      defaultSalesTaxBps: z.number().int().min(0).max(2000).default(0),
+      tutoringServicesTaxable: z.boolean().default(false),
+      materialsTaxable: z.boolean().default(true),
+      regionName: z.string().optional(),
+    })
+    .optional(),
 });
+
+function normalizeSubjects(inputs: z.infer<typeof subjectInputSchema>[]) {
+  const map = new Map<
+    string,
+    { subject: string; targetLevel?: number; preferredModality?: SessionModality }
+  >();
+
+  for (const item of inputs) {
+    if (typeof item === "string") {
+      const subject = item.trim();
+      if (!subject) continue;
+      if (!map.has(subject)) map.set(subject, { subject });
+      continue;
+    }
+
+    const subject = item.subject.trim();
+    if (!subject) continue;
+    if (!map.has(subject)) {
+      map.set(subject, {
+        subject,
+        targetLevel: item.targetLevel,
+        preferredModality: item.preferredModality,
+      });
+    }
+  }
+
+  return [...map.values()];
+}
 
 export async function POST(req: Request) {
   try {
@@ -69,9 +122,22 @@ export async function POST(req: Request) {
       body.tutor ? bcrypt.hash(body.tutor.password, 10) : Promise.resolve(null),
     ]);
 
+    const subjectNeeds = normalizeSubjects(body.student.subjects);
+
     const created = await prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: { name: body.tenantName },
+      });
+
+      await tx.tenantTaxConfig.create({
+        data: {
+          tenantId: tenant.id,
+          stateCode: "CA",
+          regionName: body.taxConfig?.regionName,
+          defaultSalesTaxBps: body.taxConfig?.defaultSalesTaxBps ?? 0,
+          tutoringServicesTaxable: body.taxConfig?.tutoringServicesTaxable ?? false,
+          materialsTaxable: body.taxConfig?.materialsTaxable ?? true,
+        },
       });
 
       const admin = await tx.user.create({
@@ -85,12 +151,11 @@ export async function POST(req: Request) {
         },
       });
 
-      await tx.userRole.create({
-        data: {
-          tenantId: tenant.id,
-          userId: admin.id,
-          role: RoleType.ADMIN,
-        },
+      await tx.userRole.createMany({
+        data: [
+          { tenantId: tenant.id, userId: admin.id, role: RoleType.OWNER },
+          { tenantId: tenant.id, userId: admin.id, role: RoleType.ADMIN },
+        ],
       });
 
       const account = await tx.account.create({
@@ -170,6 +235,28 @@ export async function POST(req: Request) {
         });
 
         tutorId = tutor.id;
+
+        const capabilities = body.tutor.capabilities?.length
+          ? body.tutor.capabilities
+          : subjectNeeds.map((s) => ({
+              subject: s.subject,
+              modality: s.preferredModality ?? SessionModality.ONLINE,
+              minGradeLevel: undefined,
+              maxGradeLevel: undefined,
+            }));
+
+        if (capabilities.length) {
+          await tx.tutorCapability.createMany({
+            data: capabilities.map((capability) => ({
+              tenantId: tenant.id,
+              tutorId: tutor.id,
+              subject: capability.subject,
+              modality: capability.modality,
+              minGradeLevel: capability.minGradeLevel,
+              maxGradeLevel: capability.maxGradeLevel,
+            })),
+          });
+        }
       }
 
       const service = await tx.service.create({
@@ -202,11 +289,13 @@ export async function POST(req: Request) {
         },
       });
 
-      if (body.student.subjects.length) {
+      if (subjectNeeds.length) {
         await tx.studentSubject.createMany({
-          data: [...new Set(body.student.subjects)].map((subject) => ({
+          data: subjectNeeds.map((subjectNeed) => ({
             studentId: student.id,
-            subject,
+            subject: subjectNeed.subject,
+            targetLevel: subjectNeed.targetLevel,
+            preferredModality: subjectNeed.preferredModality,
           })),
         });
       }
@@ -223,12 +312,25 @@ export async function POST(req: Request) {
         });
       }
 
+      if (tutorId) {
+        await tx.studentTutorPreference.create({
+          data: {
+            tenantId: tenant.id,
+            studentId: student.id,
+            tutorId,
+            subject: "ANY",
+            rank: 1,
+          },
+        });
+      }
+
       const enrollment = await tx.enrollment.create({
         data: {
           tenantId: tenant.id,
           agreementId: agreement.id,
           studentId: student.id,
           tutorId,
+          modality: subjectNeeds[0]?.preferredModality ?? SessionModality.ONLINE,
           status: "ACTIVE",
           startDate: new Date(),
         },

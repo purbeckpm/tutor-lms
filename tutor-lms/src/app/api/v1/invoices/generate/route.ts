@@ -95,6 +95,22 @@ export async function POST(req: Request) {
 
     try {
       const created = await prisma.$transaction(async (tx) => {
+        const taxConfig = await tx.tenantTaxConfig.findUnique({
+          where: { tenantId: body.tenantId },
+          select: {
+            defaultSalesTaxBps: true,
+            tutoringServicesTaxable: true,
+            stateCode: true,
+            regionName: true,
+          },
+        });
+
+        const taxRateBps = taxConfig?.defaultSalesTaxBps ?? 0;
+        const tutoringServicesTaxable = taxConfig?.tutoringServicesTaxable ?? false;
+        const taxJurisdiction = taxConfig
+          ? [taxConfig.regionName, taxConfig.stateCode].filter(Boolean).join(", ")
+          : undefined;
+
         const invoice = await tx.invoice.create({
           data: {
             tenantId: body.tenantId,
@@ -107,6 +123,8 @@ export async function POST(req: Request) {
             periodEnd: body.periodEnd,
             notes: body.notes,
             createdByUserId: body.createdByUserId,
+            taxRateBps,
+            taxJurisdiction,
           },
         });
 
@@ -119,12 +137,13 @@ export async function POST(req: Request) {
             tenantId: body.tenantId,
             invoiceId: invoice.id,
             kind: InvoiceLineKind.SESSION,
-            description: `${session.student.fullName} - ${session.startsAt.toISOString()} (${quantityHours}h)`,
+            description: `${session.student.fullName} - ${session.startsAt.toISOString()} (${quantityHours}h)` ,
             sessionId: session.id,
             agreementId: session.enrollment.agreement.id,
             quantityHours,
             unitRateCents,
             lineTotalCents,
+            isTaxable: tutoringServicesTaxable,
             sortOrder: index,
           };
         });
@@ -132,13 +151,19 @@ export async function POST(req: Request) {
         await tx.invoiceLine.createMany({ data: lineItems });
 
         const subtotalCents = lineItems.reduce((sum, line) => sum + line.lineTotalCents, 0);
+        const taxableSubtotalCents = lineItems
+          .filter((line) => line.isTaxable)
+          .reduce((sum, line) => sum + line.lineTotalCents, 0);
+        const taxCents = Math.round((taxableSubtotalCents * taxRateBps) / 10000);
+        const totalCents = subtotalCents + taxCents;
 
         const finalized = await tx.invoice.update({
           where: { id: invoice.id },
           data: {
             subtotalCents,
-            totalCents: subtotalCents,
-            balanceCents: subtotalCents,
+            taxCents,
+            totalCents,
+            balanceCents: totalCents,
           },
           include: {
             lines: { orderBy: { sortOrder: "asc" } },

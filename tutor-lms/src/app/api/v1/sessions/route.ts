@@ -1,4 +1,4 @@
-import { SessionStatus } from "@prisma/client";
+import { SessionModality, SessionStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
@@ -11,6 +11,7 @@ const createSessionSchema = z.object({
   tutorId: z.string().uuid(),
   startsAt: z.coerce.date(),
   durationHours: z.number().int().min(1).max(12).default(1),
+  modality: z.nativeEnum(SessionModality).optional(),
   status: z.nativeEnum(SessionStatus).default(SessionStatus.PLANNED),
   summary: z.string().optional(),
   internalNotes: z.string().optional(),
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
         include: { user: { select: { id: true, firstName: true, lastName: true } } },
       },
       enrollment: {
-        select: { id: true, agreementId: true },
+        select: { id: true, agreementId: true, modality: true },
       },
     },
     orderBy: { startsAt: "desc" },
@@ -73,6 +74,7 @@ export async function POST(req: Request) {
         id: true,
         studentId: true,
         tutorId: true,
+        modality: true,
       },
     });
 
@@ -90,6 +92,13 @@ export async function POST(req: Request) {
     if (enrollment.tutorId && enrollment.tutorId !== body.tutorId) {
       return NextResponse.json(
         { error: "tutorId does not match enrollment" },
+        { status: 400 },
+      );
+    }
+
+    if (body.modality && body.modality !== enrollment.modality) {
+      return NextResponse.json(
+        { error: "Session modality must match enrollment modality" },
         { status: 400 },
       );
     }
@@ -119,6 +128,7 @@ export async function POST(req: Request) {
         tutorId: body.tutorId,
         startsAt: body.startsAt,
         durationHours: body.durationHours,
+        modality: body.modality ?? enrollment.modality,
         status: body.status,
         summary: body.summary,
         internalNotes: body.internalNotes,

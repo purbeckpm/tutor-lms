@@ -175,6 +175,8 @@ export default async function Home() {
             <li>PostgreSQL relational backend with strict foreign keys.</li>
             <li>Whole-hour instructional model (no half-hour sessions).</li>
             <li>Invoice generation from completed, uninvoiced sessions.</li>
+            <li>Matching model supports preferred tutors + subject/level/modality.</li>
+            <li>California-ready tenant tax configuration in billing flow.</li>
             <li>Migrations + seed + production build are passing.</li>
           </ul>
         </section>

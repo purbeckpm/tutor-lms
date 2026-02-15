@@ -14,6 +14,7 @@ enum UserStatus {
 }
 
 enum RoleType {
+  OWNER
   ADMIN
   SALES
   TUTOR
@@ -71,6 +72,11 @@ enum SessionStatus {
   NO_SHOW
 }
 
+enum SessionModality {
+  ONLINE
+  IN_PERSON
+}
+
 enum InvoiceStatus {
   DRAFT
   ISSUED
@@ -111,23 +117,26 @@ model Tenant {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  users            User[]
-  userRoles        UserRole[]
-  accounts         Account[]
-  accountUsers     AccountUser[]
-  leads            Lead[]
-  opportunities    Opportunity[]
-  services         Service[]
-  tutors           Tutor[]
-  students         Student[]
-  studentGuardians StudentGuardian[]
-  agreements       ServiceAgreement[]
-  enrollments      Enrollment[]
-  sessions         TutoringSession[]
-  invoices         Invoice[]
-  invoiceLines     InvoiceLine[]
-  payments         Payment[]
-  paymentAllocs    PaymentAllocation[]
+  users              User[]
+  userRoles          UserRole[]
+  accounts           Account[]
+  accountUsers       AccountUser[]
+  leads              Lead[]
+  opportunities      Opportunity[]
+  services           Service[]
+  tutors             Tutor[]
+  tutorCapabilities  TutorCapability[]
+  students           Student[]
+  studentGuardians   StudentGuardian[]
+  studentPreferences StudentTutorPreference[]
+  agreements         ServiceAgreement[]
+  enrollments        Enrollment[]
+  sessions           TutoringSession[]
+  invoices           Invoice[]
+  invoiceLines       InvoiceLine[]
+  payments           Payment[]
+  paymentAllocs      PaymentAllocation[]
+  taxConfig          TenantTaxConfig?
 
   @@map("tenants")
 }
@@ -297,10 +306,12 @@ model Tutor {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  enrollments Enrollment[]
-  sessions    TutoringSession[]
+  tenant              Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollments         Enrollment[]
+  sessions            TutoringSession[]
+  capabilities        TutorCapability[]
+  preferredByStudents StudentTutorPreference[]
 
   @@map("tutors")
 }
@@ -316,12 +327,13 @@ model Student {
   createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  account     Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  subjects    StudentSubject[]
-  guardians   StudentGuardian[]
-  enrollments Enrollment[]
-  sessions    TutoringSession[]
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account         Account                  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  subjects        StudentSubject[]
+  guardians       StudentGuardian[]
+  enrollments     Enrollment[]
+  sessions        TutoringSession[]
+  preferredTutors StudentTutorPreference[]
 
   @@index([tenantId, status])
   @@index([accountId])
@@ -329,9 +341,12 @@ model Student {
 }
 
 model StudentSubject {
-  studentId String  @map("student_id") @db.Uuid
-  subject   String
-  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentId         String           @map("student_id") @db.Uuid
+  subject           String
+  targetLevel       Int?             @map("target_level")
+  preferredModality SessionModality? @map("preferred_modality")
+  notes             String?
+  student           Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@id([studentId, subject])
   @@map("student_subjects")
@@ -354,6 +369,60 @@ model StudentGuardian {
 
   @@unique([studentId, guardianUserId])
   @@map("student_guardians")
+}
+
+model StudentTutorPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  studentId String   @map("student_id") @db.Uuid
+  tutorId   String   @map("tutor_id") @db.Uuid
+  subject   String   @default("ANY")
+  rank      Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tutor   Tutor   @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, tutorId, subject])
+  @@index([studentId, subject, rank])
+  @@map("student_tutor_preferences")
+}
+
+model TutorCapability {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @map("tenant_id") @db.Uuid
+  tutorId       String          @map("tutor_id") @db.Uuid
+  subject       String
+  modality      SessionModality
+  minGradeLevel Int?            @map("min_grade_level")
+  maxGradeLevel Int?            @map("max_grade_level")
+  isActive      Boolean         @default(true) @map("is_active")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorId, subject, modality])
+  @@index([tenantId, subject, modality, isActive])
+  @@map("tutor_capabilities")
+}
+
+model TenantTaxConfig {
+  id                      String   @id @default(uuid()) @db.Uuid
+  tenantId                String   @unique @map("tenant_id") @db.Uuid
+  stateCode               String   @default("CA") @map("state_code") @db.Char(2)
+  regionName              String?  @map("region_name")
+  taxRegistrationId       String?  @map("tax_registration_id")
+  defaultSalesTaxBps      Int      @default(0) @map("default_sales_tax_bps")
+  tutoringServicesTaxable Boolean  @default(false) @map("tutoring_services_taxable")
+  materialsTaxable        Boolean  @default(true) @map("materials_taxable")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_tax_configs")
 }
 
 model ServiceAgreement {
@@ -389,6 +458,7 @@ model Enrollment {
   agreementId String           @map("agreement_id") @db.Uuid
   studentId   String           @map("student_id") @db.Uuid
   tutorId     String?          @map("tutor_id") @db.Uuid
+  modality    SessionModality  @default(ONLINE)
   status      EnrollmentStatus @default(ACTIVE)
   startDate   DateTime         @map("start_date") @db.Date
   endDate     DateTime?        @map("end_date") @db.Date
@@ -408,19 +478,20 @@ model Enrollment {
 }
 
 model TutoringSession {
-  id              String        @id @default(uuid()) @db.Uuid
-  tenantId        String        @map("tenant_id") @db.Uuid
-  enrollmentId    String        @map("enrollment_id") @db.Uuid
-  studentId       String        @map("student_id") @db.Uuid
-  tutorId         String        @map("tutor_id") @db.Uuid
-  startsAt        DateTime      @map("starts_at") @db.Timestamptz(6)
-  durationHours   Int           @default(1) @map("duration_hours")
-  status          SessionStatus @default(PLANNED)
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  enrollmentId    String          @map("enrollment_id") @db.Uuid
+  studentId       String          @map("student_id") @db.Uuid
+  tutorId         String          @map("tutor_id") @db.Uuid
+  modality        SessionModality @default(ONLINE)
+  startsAt        DateTime        @map("starts_at") @db.Timestamptz(6)
+  durationHours   Int             @default(1) @map("duration_hours")
+  status          SessionStatus   @default(PLANNED)
   summary         String?
-  internalNotes   String?       @map("internal_notes")
-  createdByUserId String?       @map("created_by_user_id") @db.Uuid
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  internalNotes   String?         @map("internal_notes")
+  createdByUserId String?         @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   enrollment    Enrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
@@ -448,6 +519,8 @@ model Invoice {
   subtotalCents   Int           @default(0) @map("subtotal_cents")
   discountCents   Int           @default(0) @map("discount_cents")
   taxCents        Int           @default(0) @map("tax_cents")
+  taxRateBps      Int           @default(0) @map("tax_rate_bps")
+  taxJurisdiction String?       @map("tax_jurisdiction")
   totalCents      Int           @default(0) @map("total_cents")
   balanceCents    Int           @default(0) @map("balance_cents")
   notes           String?
@@ -477,6 +550,7 @@ model InvoiceLine {
   quantityHours  Int             @default(1) @map("quantity_hours")
   unitRateCents  Int             @map("unit_rate_cents")
   lineTotalCents Int             @map("line_total_cents")
+  isTaxable      Boolean         @default(false) @map("is_taxable")
   sortOrder      Int             @default(0) @map("sort_order")
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 

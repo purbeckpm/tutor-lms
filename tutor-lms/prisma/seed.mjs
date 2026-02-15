@@ -3,6 +3,7 @@ import {
   AgreementStatus,
   PrismaClient,
   RoleType,
+  SessionModality,
   SessionStatus,
 } from "@prisma/client";
 
@@ -21,7 +22,8 @@ async function main() {
     return;
   }
 
-  const [adminHash, parentHash, tutorHash] = await Promise.all([
+  const [adminHash, parentHash, tutorHash, tutor2Hash] = await Promise.all([
+    bcrypt.hash("ChangeMe123!", 10),
     bcrypt.hash("ChangeMe123!", 10),
     bcrypt.hash("ChangeMe123!", 10),
     bcrypt.hash("ChangeMe123!", 10),
@@ -36,6 +38,17 @@ async function main() {
       data: { name: "Demo Tutor Company" },
     });
 
+    await tx.tenantTaxConfig.create({
+      data: {
+        tenantId: tenant.id,
+        stateCode: "CA",
+        regionName: "San Diego County",
+        defaultSalesTaxBps: 775,
+        tutoringServicesTaxable: false,
+        materialsTaxable: true,
+      },
+    });
+
     const admin = await tx.user.create({
       data: {
         tenantId: tenant.id,
@@ -47,8 +60,11 @@ async function main() {
       },
     });
 
-    await tx.userRole.create({
-      data: { tenantId: tenant.id, userId: admin.id, role: RoleType.ADMIN },
+    await tx.userRole.createMany({
+      data: [
+        { tenantId: tenant.id, userId: admin.id, role: RoleType.OWNER },
+        { tenantId: tenant.id, userId: admin.id, role: RoleType.ADMIN },
+      ],
     });
 
     const parent = await tx.user.create({
@@ -77,8 +93,22 @@ async function main() {
       },
     });
 
-    await tx.userRole.create({
-      data: { tenantId: tenant.id, userId: tutorUser.id, role: RoleType.TUTOR },
+    const tutor2User = await tx.user.create({
+      data: {
+        tenantId: tenant.id,
+        email: "tutor2@demo.local",
+        passwordHash: tutor2Hash,
+        firstName: "Morgan",
+        lastName: "Tutor",
+        status: "ACTIVE",
+      },
+    });
+
+    await tx.userRole.createMany({
+      data: [
+        { tenantId: tenant.id, userId: tutorUser.id, role: RoleType.TUTOR },
+        { tenantId: tenant.id, userId: tutor2User.id, role: RoleType.TUTOR },
+      ],
     });
 
     const tutor = await tx.tutor.create({
@@ -87,6 +117,35 @@ async function main() {
         userId: tutorUser.id,
         hourlyPayRateCents: 3000,
       },
+    });
+
+    const tutor2 = await tx.tutor.create({
+      data: {
+        tenantId: tenant.id,
+        userId: tutor2User.id,
+        hourlyPayRateCents: 3200,
+      },
+    });
+
+    await tx.tutorCapability.createMany({
+      data: [
+        {
+          tenantId: tenant.id,
+          tutorId: tutor.id,
+          subject: "Math",
+          modality: SessionModality.ONLINE,
+          minGradeLevel: 6,
+          maxGradeLevel: 10,
+        },
+        {
+          tenantId: tenant.id,
+          tutorId: tutor2.id,
+          subject: "Math",
+          modality: SessionModality.IN_PERSON,
+          minGradeLevel: 7,
+          maxGradeLevel: 12,
+        },
+      ],
     });
 
     const account = await tx.account.create({
@@ -140,8 +199,37 @@ async function main() {
 
     await tx.studentSubject.createMany({
       data: [
-        { studentId: student.id, subject: "Math" },
-        { studentId: student.id, subject: "Science" },
+        {
+          studentId: student.id,
+          subject: "Math",
+          targetLevel: 8,
+          preferredModality: SessionModality.ONLINE,
+        },
+        {
+          studentId: student.id,
+          subject: "Science",
+          targetLevel: 8,
+          preferredModality: SessionModality.ONLINE,
+        },
+      ],
+    });
+
+    await tx.studentTutorPreference.createMany({
+      data: [
+        {
+          tenantId: tenant.id,
+          studentId: student.id,
+          tutorId: tutor.id,
+          subject: "ANY",
+          rank: 1,
+        },
+        {
+          tenantId: tenant.id,
+          studentId: student.id,
+          tutorId: tutor2.id,
+          subject: "Math",
+          rank: 2,
+        },
       ],
     });
 
@@ -161,6 +249,7 @@ async function main() {
         agreementId: agreement.id,
         studentId: student.id,
         tutorId: tutor.id,
+        modality: SessionModality.ONLINE,
         status: "ACTIVE",
         startDate: now,
       },
@@ -174,6 +263,7 @@ async function main() {
         tutorId: tutor.id,
         startsAt: hourAligned,
         durationHours: 1,
+        modality: SessionModality.ONLINE,
         status: SessionStatus.COMPLETED,
         summary: "Initial assessment + goal setting",
         createdByUserId: tutorUser.id,
@@ -185,6 +275,7 @@ async function main() {
       adminEmail,
       parentEmail: parent.email,
       tutorEmail: tutorUser.email,
+      tutor2Email: tutor2User.email,
       accountId: account.id,
       studentId: student.id,
       sessionId: session.id,

@@ -11,7 +11,7 @@ const ROLE_SEGMENT: Record<string, keyof typeof ROLE_HOME> = {
   parent: "PARENT",
 };
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (!pathname.startsWith("/portal")) return NextResponse.next();

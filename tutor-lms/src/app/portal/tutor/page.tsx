@@ -1,5 +1,68 @@
-import RoleWorkspace from "@/components/role-workspace";
+import { prisma } from "@/lib/prisma";
 
-export default function TutorPage() {
-  return <RoleWorkspace role="TUTOR" />;
+export default async function TutorPage() {
+  const tutor = await prisma.tutor.findFirst({
+    where: { isActive: true },
+    include: {
+      user: { select: { firstName: true, lastName: true } },
+      capabilities: {
+        where: { isActive: true },
+        orderBy: [{ subject: "asc" }, { modality: "asc" }],
+      },
+      sessions: {
+        include: { student: { select: { fullName: true } } },
+        orderBy: { startsAt: "desc" },
+        take: 8,
+      },
+    },
+  });
+
+  if (!tutor) {
+    return (
+      <section className="rounded-xl border bg-white p-6 shadow-sm">
+        <h1 className="text-2xl font-semibold">Tutor Workspace</h1>
+        <p className="mt-2 text-sm text-zinc-600">No tutor account found yet.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-6 rounded-xl border bg-white p-6 shadow-sm">
+      <div>
+        <h1 className="text-2xl font-semibold">Tutor Workspace</h1>
+        <p className="mt-2 text-sm text-zinc-600">
+          Logged in as {tutor.user.firstName} {tutor.user.lastName}
+        </p>
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Capabilities</div>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-zinc-700">
+          {tutor.capabilities.map((cap) => (
+            <li key={cap.id}>
+              {cap.subject} · {cap.modality === "IN_PERSON" ? "In-person" : "Online"}
+              {cap.minGradeLevel || cap.maxGradeLevel
+                ? ` · grades ${cap.minGradeLevel ?? "?"}-${cap.maxGradeLevel ?? "?"}`
+                : ""}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="rounded-lg border p-4 text-sm">
+        <div className="font-medium">Recent sessions</div>
+        {tutor.sessions.length === 0 ? (
+          <div className="mt-2 text-zinc-500">No sessions yet.</div>
+        ) : (
+          <ul className="mt-2 space-y-1 text-zinc-700">
+            {tutor.sessions.map((session) => (
+              <li key={session.id}>
+                {session.student.fullName} · {session.durationHours}h · {session.status}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
 }
