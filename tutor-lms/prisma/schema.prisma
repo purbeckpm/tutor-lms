@@ -82,6 +82,11 @@ enum AvailabilityExceptionKind {
   EXTRA
 }
 
+enum TutorWeekPlanStatus {
+  DRAFT
+  SUBMITTED
+}
+
 enum SessionRequestStatus {
   PENDING_REVIEW
   APPROVED
@@ -188,6 +193,7 @@ model Tenant {
   sessions               TutoringSession[]
   weeklyAvailabilities   TutorWeeklyAvailability[]
   availabilityExceptions TutorAvailabilityException[]
+  tutorWeekPlans         TutorWeekPlan[]
   sessionRequests        SessionRequest[]
   hourBlocks             HourBlock[]
   hourBlockUsages        HourBlockUsage[]
@@ -385,6 +391,7 @@ model Tutor {
   preferredByStudents      StudentTutorPreference[]
   weeklyAvailabilities     TutorWeeklyAvailability[]
   availabilityExceptions   TutorAvailabilityException[]
+  weekPlans                TutorWeekPlan[]
   requestedSessionRequests SessionRequest[]             @relation("SessionRequestRequestedTutor")
   assignedSessionRequests  SessionRequest[]             @relation("SessionRequestAssignedTutor")
   preferredWeeklyRequests  WeeklyPlanningRequest[]      @relation("WeeklyPlanningPreferredTutor")
@@ -550,6 +557,25 @@ model TutorAvailabilityException {
 
   @@index([tenantId, tutorId, exceptionDate, isActive])
   @@map("tutor_availability_exceptions")
+}
+
+model TutorWeekPlan {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  tutorId      String              @map("tutor_id") @db.Uuid
+  weekStartDate DateTime           @map("week_start_date") @db.Date
+  status       TutorWeekPlanStatus @default(DRAFT)
+  submittedAt  DateTime?           @map("submitted_at") @db.Timestamptz(6)
+  notes        String?
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutor  Tutor  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorId, weekStartDate])
+  @@index([tenantId, weekStartDate, status])
+  @@map("tutor_week_plans")
 }
 
 model SessionRequest {

@@ -77,6 +77,18 @@ export async function POST(req: Request) {
       data: body,
     });
 
+    await prisma.tutorWeekPlan.updateMany({
+      where: {
+        tenantId: body.tenantId,
+        tutorId: body.tutorId,
+        status: "SUBMITTED",
+      },
+      data: {
+        status: "DRAFT",
+        submittedAt: null,
+      },
+    });
+
     return NextResponse.json(item, { status: 201 });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -96,7 +108,7 @@ export async function DELETE(req: Request) {
 
     const item = await prisma.tutorWeeklyAvailability.findFirst({
       where: { id: body.id, tenantId: body.tenantId },
-      select: { id: true },
+      select: { id: true, tutorId: true },
     });
 
     if (!item) {
@@ -104,6 +116,18 @@ export async function DELETE(req: Request) {
     }
 
     await prisma.tutorWeeklyAvailability.delete({ where: { id: body.id } });
+
+    await prisma.tutorWeekPlan.updateMany({
+      where: {
+        tenantId: body.tenantId,
+        tutorId: item.tutorId,
+        status: "SUBMITTED",
+      },
+      data: {
+        status: "DRAFT",
+        submittedAt: null,
+      },
+    });
 
     return NextResponse.json({ ok: true });
   } catch (error) {

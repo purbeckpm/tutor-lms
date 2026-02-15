@@ -37,6 +37,8 @@ type WeekPreviewDay = {
   exceptions: ExceptionRow[];
 };
 
+type WeekPlanStatus = "DRAFT" | "SUBMITTED";
+
 function minuteLabel(minute: number | null) {
   if (minute === null) return "all day";
   const h = Math.floor(minute / 60)
@@ -76,6 +78,8 @@ export default function TutorScheduleManager({
   const [weekStart, setWeekStart] = useState(nextMondayDateInput());
   const [preview, setPreview] = useState<WeekPreviewDay[]>([]);
   const [busy, setBusy] = useState(false);
+  const [weekPlanStatus, setWeekPlanStatus] = useState<WeekPlanStatus>("DRAFT");
+  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
 
   const [weeklyForm, setWeeklyForm] = useState<{
     weekday: number;
@@ -107,6 +111,11 @@ export default function TutorScheduleManager({
 
   const hasValidWeeklyRange = weeklyForm.endHour > weeklyForm.startHour;
   const hasValidExceptionRange = exceptionForm.fullDay || exceptionForm.endHour > exceptionForm.startHour;
+
+  function markWeekPlanDraft() {
+    setWeekPlanStatus("DRAFT");
+    setSubmittedAt(null);
+  }
 
   async function refreshWeekly() {
     const res = await fetch(
@@ -154,6 +163,7 @@ export default function TutorScheduleManager({
       if (!res.ok) throw new Error("Failed to add weekly window");
 
       await refreshWeekly();
+      markWeekPlanDraft();
       router.refresh();
     } finally {
       setBusy(false);
@@ -171,6 +181,7 @@ export default function TutorScheduleManager({
       if (!res.ok) throw new Error("Failed to delete weekly window");
 
       await refreshWeekly();
+      markWeekPlanDraft();
       router.refresh();
     } finally {
       setBusy(false);
@@ -205,6 +216,7 @@ export default function TutorScheduleManager({
       if (!res.ok) throw new Error("Failed to add exception");
 
       await refreshExceptions();
+      markWeekPlanDraft();
       router.refresh();
     } finally {
       setBusy(false);
@@ -223,6 +235,7 @@ export default function TutorScheduleManager({
       if (!res.ok) throw new Error("Failed to delete exception");
 
       await refreshExceptions();
+      markWeekPlanDraft();
       router.refresh();
     } finally {
       setBusy(false);
@@ -239,8 +252,38 @@ export default function TutorScheduleManager({
 
       if (!res.ok) throw new Error("Failed to load week preview");
 
-      const data = (await res.json()) as { days: WeekPreviewDay[] };
+      const data = (await res.json()) as {
+        days: WeekPreviewDay[];
+        planStatus?: WeekPlanStatus;
+        submittedAt?: string | null;
+      };
       setPreview(data.days);
+      setWeekPlanStatus(data.planStatus ?? "DRAFT");
+      setSubmittedAt(data.submittedAt ?? null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitWeekPlan() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/v1/scheduling/weeks/submit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tenantId,
+          tutorId,
+          weekStart,
+        }),
+      });
+
+      if (!res.ok) throw new Error("Failed to submit week plan");
+
+      const data = (await res.json()) as { status: WeekPlanStatus; submittedAt: string | null };
+      setWeekPlanStatus(data.status);
+      setSubmittedAt(data.submittedAt ?? null);
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -264,6 +307,7 @@ export default function TutorScheduleManager({
       if (!res.ok) throw new Error("Failed to mark day off");
 
       await refreshExceptions();
+      markWeekPlanDraft();
       await loadWeekPreview();
       router.refresh();
     } finally {
@@ -491,14 +535,19 @@ export default function TutorScheduleManager({
 
       <div className="rounded-md border p-3">
         <div className="mb-2 font-medium">Week-ahead planner (copy from general schedule)</div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <label className="text-xs">
             Week start
             <input
               type="date"
               className="mt-1 rounded border px-2 py-1"
               value={weekStart}
-              onChange={(e) => setWeekStart(e.target.value)}
+              onChange={(e) => {
+                setWeekStart(e.target.value);
+                setPreview([]);
+                setWeekPlanStatus("DRAFT");
+                setSubmittedAt(null);
+              }}
             />
           </label>
           <button
@@ -507,9 +556,22 @@ export default function TutorScheduleManager({
             disabled={busy}
             onClick={() => void loadWeekPreview()}
           >
-            Load from template
+            {busy ? "Loading..." : "Load from template"}
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-1.5"
+            disabled={busy || preview.length === 0 || weekPlanStatus === "SUBMITTED"}
+            onClick={() => void submitWeekPlan()}
+          >
+            {weekPlanStatus === "SUBMITTED" ? "Submitted" : "Submit week plan"}
           </button>
           <span className="text-xs text-zinc-500">{weekLabel ? `Starting ${weekLabel}` : ""}</span>
+        </div>
+
+        <div className="text-xs text-zinc-600 mt-2">
+          Week status: {weekPlanStatus === "SUBMITTED" ? "Submitted" : "Draft (not submitted)"}
+          {submittedAt ? ` · ${new Date(submittedAt).toLocaleString()}` : ""}
         </div>
 
         {preview.length > 0 && (

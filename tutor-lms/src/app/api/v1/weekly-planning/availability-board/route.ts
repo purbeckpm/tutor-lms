@@ -3,6 +3,7 @@ import {
   SessionModality,
   SessionRequestStatus,
   SessionStatus,
+  TutorWeekPlanStatus,
 } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
@@ -111,9 +112,27 @@ export async function POST(req: Request) {
       },
     });
 
-    const tutorIds = capabilities
+    let tutorIds = capabilities
       .filter((cap) => levelMatches(targetLevel, cap.minGradeLevel, cap.maxGradeLevel))
       .map((cap) => cap.tutorId);
+    const eligibleTutorCount = tutorIds.length;
+
+    const weekStartDate = new Date(`${localDateKey(weekStart, tenant.timezone)}T00:00:00Z`);
+
+    const submittedTutorPlans = tutorIds.length
+      ? await prisma.tutorWeekPlan.findMany({
+          where: {
+            tenantId: body.tenantId,
+            weekStartDate,
+            status: TutorWeekPlanStatus.SUBMITTED,
+            tutorId: { in: tutorIds },
+          },
+          select: { tutorId: true },
+        })
+      : [];
+
+    const submittedTutorIds = new Set(submittedTutorPlans.map((row) => row.tutorId));
+    tutorIds = tutorIds.filter((id) => submittedTutorIds.has(id));
 
     const [weeklyWindows, exceptions, studentSessionRequests, studentSessions] = await Promise.all([
       tutorIds.length
@@ -319,6 +338,8 @@ export async function POST(req: Request) {
       startHour: body.startHour,
       endHour: body.endHour,
       weekStartDate: utcDateKey(weekStart),
+      eligibleTutorCount,
+      submittedTutorCount: tutorIds.length,
       days,
     });
   } catch (error) {

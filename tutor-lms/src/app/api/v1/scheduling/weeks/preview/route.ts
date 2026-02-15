@@ -1,3 +1,4 @@
+import { TutorWeekPlanStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { localDateKey, localWeekday } from "@/lib/scheduling";
@@ -14,6 +15,10 @@ function addDays(date: Date, days: number) {
   const d = new Date(date);
   d.setUTCDate(d.getUTCDate() + days);
   return d;
+}
+
+function dateOnlyFromKey(key: string) {
+  return new Date(`${key}T00:00:00Z`);
 }
 
 function nextMonday() {
@@ -48,8 +53,9 @@ export async function GET(req: Request) {
 
   const weekStart = parseDateOnly(weekStartParam) ?? nextMonday();
   const weekEnd = addDays(weekStart, 6);
+  const weekStartDate = dateOnlyFromKey(localDateKey(weekStart, tenant.timezone));
 
-  const [weekly, exceptions] = await Promise.all([
+  const [weekly, exceptions, weekPlan] = await Promise.all([
     prisma.tutorWeeklyAvailability.findMany({
       where: { tenantId, tutorId, isActive: true },
       orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
@@ -65,6 +71,18 @@ export async function GET(req: Request) {
         },
       },
       orderBy: [{ exceptionDate: "asc" }, { startMinute: "asc" }],
+    }),
+    prisma.tutorWeekPlan.findUnique({
+      where: {
+        tutorId_weekStartDate: {
+          tutorId,
+          weekStartDate,
+        },
+      },
+      select: {
+        status: true,
+        submittedAt: true,
+      },
     }),
   ]);
 
@@ -92,6 +110,8 @@ export async function GET(req: Request) {
     timezone: tenant.timezone,
     weekStart: days[0]?.date,
     weekEnd: days[6]?.date,
+    planStatus: weekPlan?.status ?? TutorWeekPlanStatus.DRAFT,
+    submittedAt: weekPlan?.submittedAt?.toISOString() ?? null,
     days,
   });
 }

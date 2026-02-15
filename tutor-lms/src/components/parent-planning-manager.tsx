@@ -36,6 +36,8 @@ type AvailabilityBoard = {
   timezone: string;
   startHour: number;
   endHour: number;
+  eligibleTutorCount: number;
+  submittedTutorCount: number;
   days: BoardDay[];
 };
 
@@ -366,8 +368,9 @@ export default function ParentPlanningManager({
       <div className="rounded-md border p-3 space-y-3">
         <div className="font-medium">Visual week-ahead planner</div>
         <p className="text-zinc-600">
-          Start by loading a map, then click green cells to build your weekly request. Yellow is already
-          requested, blue is confirmed, and gray is unavailable.
+          Start by loading a map, then click green cells to build your weekly request. Only tutors who
+          submitted their week-ahead plan are included. Yellow is already requested, blue is confirmed,
+          and gray is unavailable.
         </p>
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -529,6 +532,12 @@ export default function ParentPlanningManager({
         </div>
 
         {boardError ? <div className="text-xs text-red-600">{boardError}</div> : null}
+
+        {board && board.submittedTutorCount === 0 ? (
+          <div className="text-xs text-amber-700">
+            No tutors have submitted their week-ahead plan for this week yet. Try another week or check back after tutor submission.
+          </div>
+        ) : null}
 
         {board ? (
           <div className="overflow-x-auto rounded border">

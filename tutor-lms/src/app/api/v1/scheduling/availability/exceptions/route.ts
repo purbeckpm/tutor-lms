@@ -2,6 +2,7 @@ import { AvailabilityExceptionKind, SessionModality } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 
+import { localDateKey, localWeekday } from "@/lib/scheduling";
 import { prisma } from "@/lib/prisma";
 
 const createSchema = z.object({
@@ -23,6 +24,22 @@ const deleteSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
 });
+
+function addDays(date: Date, days: number) {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+function weekStartDateFromLocalDate(date: Date, timezone: string) {
+  const localKey = localDateKey(date, timezone);
+  const localNoon = new Date(`${localKey}T12:00:00Z`);
+  const weekday = localWeekday(localNoon, timezone);
+  const daysFromMonday = (weekday + 6) % 7;
+  const monday = addDays(localNoon, -daysFromMonday);
+  const mondayKey = localDateKey(monday, timezone);
+  return new Date(`${mondayKey}T00:00:00Z`);
+}
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -90,6 +107,27 @@ export async function POST(req: Request) {
       data: body,
     });
 
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: body.tenantId },
+      select: { timezone: true },
+    });
+
+    if (tenant) {
+      const weekStartDate = weekStartDateFromLocalDate(body.exceptionDate, tenant.timezone);
+      await prisma.tutorWeekPlan.updateMany({
+        where: {
+          tenantId: body.tenantId,
+          tutorId: body.tutorId,
+          weekStartDate,
+          status: "SUBMITTED",
+        },
+        data: {
+          status: "DRAFT",
+          submittedAt: null,
+        },
+      });
+    }
+
     return NextResponse.json(item, { status: 201 });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -109,7 +147,7 @@ export async function DELETE(req: Request) {
 
     const item = await prisma.tutorAvailabilityException.findFirst({
       where: { id: body.id, tenantId: body.tenantId },
-      select: { id: true },
+      select: { id: true, tutorId: true, exceptionDate: true },
     });
 
     if (!item) {
@@ -117,6 +155,27 @@ export async function DELETE(req: Request) {
     }
 
     await prisma.tutorAvailabilityException.delete({ where: { id: body.id } });
+
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: body.tenantId },
+      select: { timezone: true },
+    });
+
+    if (tenant) {
+      const weekStartDate = weekStartDateFromLocalDate(item.exceptionDate, tenant.timezone);
+      await prisma.tutorWeekPlan.updateMany({
+        where: {
+          tenantId: body.tenantId,
+          tutorId: item.tutorId,
+          weekStartDate,
+          status: "SUBMITTED",
+        },
+        data: {
+          status: "DRAFT",
+          submittedAt: null,
+        },
+      });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {
